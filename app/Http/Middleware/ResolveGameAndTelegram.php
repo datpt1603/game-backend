@@ -64,7 +64,7 @@ class ResolveGameAndTelegram
             array_keys($data),
             array_values($data),
         ));
-        $secretKey = hash_hmac('sha256', 'WebAppData', $botToken, true);
+        $secretKey = hash_hmac('sha256', $botToken, 'WebAppData', true);
         $expectedHash = hash_hmac('sha256', $dataCheckString, $secretKey);
 
         if (! hash_equals($expectedHash, strtolower($hash))) {

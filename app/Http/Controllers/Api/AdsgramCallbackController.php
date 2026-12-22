@@ -20,9 +20,11 @@ class AdsgramCallbackController extends Controller
         $validated = $request->validate([
             'telegram_id' => ['required', 'integer', 'min:1'],
             'type' => ['required', 'in:main,speedup'],
-            'event_id' => ['required', 'string', 'max:191'],
+            'event_id' => ['nullable', 'string', 'max:191'],
             'secret' => ['required', 'string', 'max:512'],
         ]);
+
+        $eventId = $validated['event_id'] ?? ('adsgram_' . $validated['telegram_id'] . '_' . $validated['type'] . '_' . now()->timestamp);
         $game = $games->findBySlug($slug);
 
         if ($game === null) {

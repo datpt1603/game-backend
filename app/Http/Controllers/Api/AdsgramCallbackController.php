@@ -41,7 +41,7 @@ class AdsgramCallbackController extends Controller
             $game,
             (int) $validated['telegram_id'],
             $validated['type'],
-            $validated['event_id'],
+            $eventId,
         );
 
         return response()->json(['ok' => true]);

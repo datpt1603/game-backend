@@ -1,0 +1,404 @@
+<?php
+
+use App\Models\FarmLevel;
+use App\Models\Game;
+use App\Models\Giftcode;
+use App\Models\User;
+use App\Models\WalletTransaction;
+use App\Services\WithdrawalService;
+use Database\Seeders\GameSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+
+uses(RefreshDatabase::class);
+
+function signedTelegramInitData(array $telegramUser, string $botToken, array $extra = []): string
+{
+    $data = array_merge([
+        'auth_date' => (string) now()->timestamp,
+        'query_id' => 'query-id',
+        'user' => json_encode($telegramUser, JSON_THROW_ON_ERROR),
+    ], $extra);
+    ksort($data);
+
+    $dataCheckString = implode("\n", array_map(
+        static fn (string $key, string $value): string => "{$key}={$value}",
+        array_keys($data),
+        array_values($data),
+    ));
+    $secretKey = hash_hmac('sha256', 'WebAppData', $botToken, true);
+    $data['hash'] = hash_hmac('sha256', $dataCheckString, $secretKey);
+
+    return http_build_query($data);
+}
+
+function gameHeaders(Game $game, int $telegramId, string $botToken = 'test-bot-token'): array
+{
+    return [
+        'X-Game-Slug' => $game->slug,
+        'X-TG-Platform' => 'android',
+        'X-Telegram-Init-Data' => signedTelegramInitData(
+            ['id' => $telegramId, 'first_name' => 'Test'],
+            $botToken,
+        ),
+    ];
+}
+
+function createFarmLevel(Game $game, int $level = 1, int $yield = 100000, int $cost = 500): FarmLevel
+{
+    return FarmLevel::query()->create([
+        'game_id' => $game->id,
+        'level' => $level,
+        'yield_per_shift' => $yield,
+        'shift_minutes' => 240,
+        'upgrade_sub_cost' => $cost,
+    ]);
+}
+
+it('returns public game configuration without secrets', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'private-bot-token',
+        'adsgram_secret' => 'private-ads-secret',
+    ]);
+
+    $response = $this->getJson('/api/game-config', ['X-Game-Slug' => $game->slug]);
+
+    $response->assertOk()
+        ->assertJsonPath('game.slug', 'coffee')
+        ->assertJsonMissing(['bot_token' => 'private-bot-token'])
+        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
+});
+
+it('returns 401 when Telegram init data has an invalid signature', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $headers = gameHeaders($game, 2001);
+    $headers['X-Telegram-Init-Data'] .= 'invalid';
+
+    $this->postJson('/api/auth/me', [], $headers)
+        ->assertUnauthorized()
+        ->assertJsonPath('message', 'Chữ ký Telegram không hợp lệ.');
+
+    $this->assertDatabaseCount('users', 0);
+});
+
+it('returns 403 when a non-mobile Telegram platform is used', function () {
+    config(['services.telegram.mobile_only' => true]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $headers = gameHeaders($game, 2002);
+    $headers['X-TG-Platform'] = 'web';
+
+    $this->postJson('/api/auth/me', [], $headers)
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Chỉ hỗ trợ Telegram trên thiết bị di động.');
+});
+
+it('returns Vietnamese validation errors for invalid API input', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+
+    $this->postJson('/api/shop/exchange', [], gameHeaders($game, 2003))
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'Dữ liệu không hợp lệ.')
+        ->assertJsonPath('errors.sub_amount.0', 'Vui lòng nhập số vật phẩm.');
+});
+
+it('creates the Telegram player in the selected game and assigns a valid referrer', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    createFarmLevel($game);
+    $inviter = User::factory()->for($game)->create(['telegram_id' => 3001]);
+    $headers = gameHeaders($game, 3002);
+    $headers['X-Telegram-Init-Data'] = signedTelegramInitData(
+        ['id' => 3002, 'username' => 'new_player', 'first_name' => 'New'],
+        'test-bot-token',
+        ['start_param' => 'ref_3001'],
+    );
+
+    $response = $this->postJson('/api/auth/me', [], $headers);
+
+    $response->assertOk()
+        ->assertJsonPath('game.slug', 'coffee')
+        ->assertJsonPath('user.telegram_id', 3002)
+        ->assertJsonPath('user.referred_by', $inviter->id)
+        ->assertJsonPath('level_config.yield_per_shift', 100000);
+    $this->assertDatabaseHas('users', [
+        'game_id' => $game->id,
+        'telegram_id' => 3002,
+        'referred_by' => $inviter->id,
+        'last_platform' => 'android',
+    ]);
+});
+
+it('starts a shift for an existing player with no harvest timer', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    createFarmLevel($game);
+    User::factory()->for($game)->create([
+        'telegram_id' => 3101,
+        'harvest_ready_at' => null,
+    ]);
+
+    $response = $this->postJson('/api/auth/me', [], gameHeaders($game, 3101));
+
+    $response->assertOk();
+    expect($response->json('user.harvest_ready_at'))->not->toBeNull();
+});
+
+it('treats a restricted Telegram channel member as joined', function () {
+    config(['services.telegram.mobile_only' => false]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.telegram.org/*' => Http::response([
+            'ok' => true,
+            'result' => ['status' => 'restricted', 'is_member' => true],
+        ]),
+    ]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'required_channels' => [
+            ['title' => 'Cộng đồng', 'chat_id' => '@coffee', 'url' => 'https://t.me/coffee'],
+        ],
+    ]);
+
+    $this->postJson('/api/auth/check-channels', [], gameHeaders($game, 3501))
+        ->assertOk()
+        ->assertJsonPath('all_joined', true)
+        ->assertJsonPath('channels.0.joined', true);
+});
+
+it('harvests one ready shift and records the balance in the same game', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $otherGame = Game::factory()->create(['slug' => 'chicken', 'bot_token' => 'test-bot-token']);
+    createFarmLevel($game);
+    createFarmLevel($otherGame);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 4001,
+        'harvest_ready_at' => now()->subMinute(),
+        'main_balance' => 0,
+    ]);
+
+    $response = $this->postJson('/api/farm/harvest', [], gameHeaders($game, 4001));
+
+    $response->assertOk()->assertJsonPath('user.main_balance', 100000);
+    $this->assertDatabaseHas('wallet_transactions', [
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'type' => 'harvest',
+        'amount' => 100000,
+        'balance_after' => 100000,
+    ]);
+
+    $this->postJson('/api/farm/harvest', [], gameHeaders($otherGame, 4001))
+        ->assertNotFound();
+});
+
+it('exchanges both currencies atomically at the configured ratio', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'main_per_sub' => 125,
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 5001,
+        'main_balance' => 2500,
+        'sub_balance' => 0,
+    ]);
+
+    $this->postJson('/api/shop/exchange', ['sub_amount' => 10], gameHeaders($game, 5001))
+        ->assertOk()
+        ->assertJsonPath('user.main_balance', 1250)
+        ->assertJsonPath('user.sub_balance', 10);
+
+    expect(WalletTransaction::query()->where('game_id', $game->id)->where('user_id', $player->id)->count())
+        ->toBe(2);
+});
+
+it('requires valid Turnstile verification before creating a withdrawal', function () {
+    config([
+        'services.telegram.mobile_only' => false,
+        'services.turnstile.secret_key' => 'turnstile-secret',
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true]),
+    ]);
+
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 6001,
+        'main_balance' => 55000000,
+    ]);
+
+    $this->postJson('/api/withdrawals', [
+        'vnd_amount' => 5000,
+        'bank_code' => 'VCB',
+        'account_number' => '0123456789',
+        'account_name' => 'TEST USER',
+        'turnstile_token' => 'valid-turnstile-token',
+    ], gameHeaders($game, 6001))
+        ->assertCreated()
+        ->assertJsonPath('withdrawal.main_amount', 55000000)
+        ->assertJsonPath('withdrawal.status', 'pending');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseHas('wallet_transactions', [
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'type' => 'withdraw',
+        'amount' => -55000000,
+    ]);
+});
+
+it('does not debit a balance when Turnstile verification fails', function () {
+    config([
+        'services.telegram.mobile_only' => false,
+        'services.turnstile.secret_key' => 'turnstile-secret',
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => false]),
+    ]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 6501,
+        'main_balance' => 55000000,
+    ]);
+
+    $this->postJson('/api/withdrawals', [
+        'vnd_amount' => 5000,
+        'bank_code' => 'VCB',
+        'account_number' => '0123456789',
+        'account_name' => 'TEST USER',
+        'turnstile_token' => 'invalid-token',
+    ], gameHeaders($game, 6501))
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'Xác thực Turnstile thất bại.');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 55000000]);
+    $this->assertDatabaseCount('withdrawals', 0);
+});
+
+it('applies an AdsGram event only once', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'callback-secret',
+        'ad_reward_amount' => 300000,
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 7001,
+        'main_balance' => 0,
+    ]);
+    $query = [
+        'telegram_id' => 7001,
+        'type' => 'main',
+        'event_id' => 'event-7001',
+        'secret' => 'callback-secret',
+    ];
+
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))->assertOk();
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))->assertOk();
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 300000]);
+    expect(WalletTransaction::query()->where('game_id', $game->id)->where('type', 'ad_reward')->count())
+        ->toBe(1);
+});
+
+it('rejects a giftcode after the same player has redeemed it', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 8001,
+        'main_balance' => 0,
+    ]);
+    Giftcode::query()->create([
+        'game_id' => $game->id,
+        'code' => 'WELCOME',
+        'reward_main' => 1000,
+        'reward_sub' => 5,
+        'max_uses' => 10,
+    ]);
+
+    $this->postJson('/api/shop/giftcode', ['code' => 'welcome'], gameHeaders($game, 8001))
+        ->assertOk()
+        ->assertJsonPath('user.main_balance', 1000)
+        ->assertJsonPath('user.sub_balance', 5);
+    $this->postJson('/api/shop/giftcode', ['code' => 'WELCOME'], gameHeaders($game, 8001))
+        ->assertStatus(409);
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 1000, 'sub_balance' => 5]);
+    $this->assertDatabaseHas('giftcodes', ['game_id' => $game->id, 'code' => 'WELCOME', 'used_count' => 1]);
+});
+
+it('refunds a rejected withdrawal only once', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 9001,
+        'main_balance' => 55000000,
+        'is_admin' => true,
+    ]);
+    $withdrawal = app(WithdrawalService::class)->createRequest(
+        $game,
+        $player->id,
+        5000,
+        'VCB',
+        '0123456789',
+        'TEST USER',
+        '127.0.0.1',
+    );
+
+    $this->postJson(
+        "/api/admin/withdrawals/{$withdrawal->id}/process",
+        ['action' => 'rejected', 'note' => 'Thông tin không hợp lệ'],
+        gameHeaders($game, 9001),
+    )->assertOk()->assertJsonPath('withdrawal.status', 'rejected');
+
+    $this->postJson(
+        "/api/admin/withdrawals/{$withdrawal->id}/process",
+        ['action' => 'rejected'],
+        gameHeaders($game, 9001),
+    )->assertStatus(409);
+
+    $this->assertDatabaseHas('wallet_transactions', [
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'type' => 'withdraw_refund',
+        'ref_id' => (string) $withdrawal->id,
+        'amount' => 55000000,
+    ]);
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 55000000]);
+});
+
+it('seeds ten four-hour levels for both sample games', function () {
+    $this->seed(GameSeeder::class);
+
+    foreach (['coffee', 'chicken'] as $slug) {
+        $game = Game::query()->where('slug', $slug)->firstOrFail();
+        expect(FarmLevel::query()->where('game_id', $game->id)->count())->toBe(10);
+        expect(FarmLevel::query()->where('game_id', $game->id)->where('level', 1)->value('yield_per_shift'))
+            ->toBe(100000);
+        expect(FarmLevel::query()->where('game_id', $game->id)->where('level', 10)->value('yield_per_shift'))
+            ->toBe(1250000);
+    }
+
+    $coffee = Game::query()->where('slug', 'coffee')->firstOrFail();
+    $coffee->forceFill([
+        'bot_token' => 'configured-token',
+        'adsgram_secret' => 'configured-secret',
+        'is_active' => false,
+    ])->save();
+
+    $this->seed(GameSeeder::class);
+
+    $this->assertDatabaseHas('games', [
+        'id' => $coffee->id,
+        'bot_token' => 'configured-token',
+        'adsgram_secret' => 'configured-secret',
+        'is_active' => false,
+    ]);
+});

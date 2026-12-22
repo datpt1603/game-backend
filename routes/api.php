@@ -1,0 +1,66 @@
+<?php
+
+use App\Http\Controllers\Api\AdminWithdrawalController;
+use App\Http\Controllers\Api\AdsgramCallbackController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\FarmController;
+use App\Http\Controllers\Api\GameConfigController;
+use App\Http\Controllers\Api\ReferralController;
+use App\Http\Controllers\Api\ShopController;
+use App\Http\Controllers\Api\WithdrawalController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/ads/{slug}/reward-callback', [AdsgramCallbackController::class, 'reward'])
+    ->name('adsgram.reward-callback');
+
+Route::get('/game-config', [GameConfigController::class, 'show'])
+    ->middleware('tg.game:public')
+    ->name('game.config');
+
+Route::middleware('tg.game:auth')->group(function (): void {
+    Route::post('/auth/me', [AuthController::class, 'me'])
+        ->middleware('throttle:20,1')
+        ->name('auth.me');
+
+    Route::post('/auth/check-channels', [ChannelController::class, 'check'])
+        ->middleware('throttle:15,1')
+        ->name('auth.check-channels');
+
+    Route::post('/farm/harvest', [FarmController::class, 'harvest'])
+        ->middleware('throttle:5,1')
+        ->name('farm.harvest');
+
+    Route::post('/farm/upgrade', [FarmController::class, 'upgrade'])
+        ->middleware('throttle:10,1')
+        ->name('farm.upgrade');
+
+    Route::post('/shop/exchange', [ShopController::class, 'exchange'])
+        ->middleware('throttle:10,1')
+        ->name('shop.exchange');
+
+    Route::post('/shop/giftcode', [ShopController::class, 'redeemGiftcode'])
+        ->middleware('throttle:10,1')
+        ->name('shop.giftcode');
+
+    Route::get('/referrals', [ReferralController::class, 'index'])
+        ->middleware('throttle:20,1')
+        ->name('referrals.index');
+
+    Route::get('/withdrawals', [WithdrawalController::class, 'index'])
+        ->middleware('throttle:20,1')
+        ->name('withdrawals.index');
+
+    Route::post('/withdrawals', [WithdrawalController::class, 'store'])
+        ->middleware('throttle:3,60')
+        ->name('withdrawals.store');
+
+    Route::middleware('tg.admin')->prefix('admin')->name('admin.')->group(function (): void {
+        Route::get('/withdrawals', [AdminWithdrawalController::class, 'index'])
+            ->name('withdrawals.index');
+
+        Route::post('/withdrawals/{id}/process', [AdminWithdrawalController::class, 'process'])
+            ->whereNumber('id')
+            ->name('withdrawals.process');
+    });
+});

@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Game extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'slug',
+        'name',
+        'bot_token',
+        'bot_username',
+        'adsgram_secret',
+        'adsgram_reward_block_id',
+        'adsgram_speedup_block_id',
+        'main_currency_name',
+        'sub_currency_name',
+        'building_name',
+        'main_per_vnd',
+        'main_per_sub',
+        'ad_reward_amount',
+        'ad_cooldown_minutes',
+        'ad_daily_limit',
+        'ad_reduce_minutes',
+        'min_withdraw_vnd',
+        'theme_config',
+        'required_channels',
+        'is_active',
+    ];
+
+    protected $hidden = [
+        'bot_token',
+        'adsgram_secret',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'main_per_vnd' => 'integer',
+            'main_per_sub' => 'integer',
+            'ad_reward_amount' => 'integer',
+            'ad_cooldown_minutes' => 'integer',
+            'ad_daily_limit' => 'integer',
+            'ad_reduce_minutes' => 'integer',
+            'min_withdraw_vnd' => 'integer',
+            'theme_config' => 'array',
+            'required_channels' => 'array',
+            'is_active' => 'boolean',
+        ];
+    }
+
+    public function publicConfig(): array
+    {
+        return [
+            'id' => $this->id,
+            'slug' => $this->slug,
+            'name' => $this->name,
+            'bot_username' => $this->bot_username,
+            'adsgram_reward_block_id' => $this->adsgram_reward_block_id,
+            'adsgram_speedup_block_id' => $this->adsgram_speedup_block_id,
+            'main_currency_name' => $this->main_currency_name,
+            'sub_currency_name' => $this->sub_currency_name,
+            'building_name' => $this->building_name,
+            'main_per_vnd' => $this->main_per_vnd,
+            'main_per_sub' => $this->main_per_sub,
+            'ad_reward_amount' => $this->ad_reward_amount,
+            'ad_cooldown_minutes' => $this->ad_cooldown_minutes,
+            'ad_daily_limit' => $this->ad_daily_limit,
+            'ad_reduce_minutes' => $this->ad_reduce_minutes,
+            'min_withdraw_vnd' => $this->min_withdraw_vnd,
+            'theme_config' => $this->theme_config,
+            'required_channels' => $this->required_channels ?? [],
+        ];
+    }
+
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class);
+    }
+
+    public function farmLevels(): HasMany
+    {
+        return $this->hasMany(FarmLevel::class);
+    }
+
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(WalletTransaction::class);
+    }
+
+    public function giftcodes(): HasMany
+    {
+        return $this->hasMany(Giftcode::class);
+    }
+
+    public function withdrawals(): HasMany
+    {
+        return $this->hasMany(Withdrawal::class);
+    }
+}

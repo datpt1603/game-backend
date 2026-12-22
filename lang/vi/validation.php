@@ -1,0 +1,42 @@
+<?php
+
+return [
+    'accepted' => ':attribute phải được chấp nhận.',
+    'array' => ':attribute phải là danh sách hợp lệ.',
+    'boolean' => ':attribute phải là true hoặc false.',
+    'date' => ':attribute không phải ngày hợp lệ.',
+    'digits_between' => ':attribute phải có từ :min đến :max chữ số.',
+    'in' => ':attribute được chọn không hợp lệ.',
+    'integer' => ':attribute phải là số nguyên.',
+    'max' => [
+        'numeric' => ':attribute không được lớn hơn :max.',
+        'file' => ':attribute không được lớn hơn :max kilobyte.',
+        'string' => ':attribute không được dài hơn :max ký tự.',
+        'array' => ':attribute không được có quá :max phần tử.',
+    ],
+    'min' => [
+        'numeric' => ':attribute phải ít nhất là :min.',
+        'file' => ':attribute phải có ít nhất :min kilobyte.',
+        'string' => ':attribute phải có ít nhất :min ký tự.',
+        'array' => ':attribute phải có ít nhất :min phần tử.',
+    ],
+    'numeric' => ':attribute phải là số.',
+    'required' => 'Vui lòng nhập :attribute.',
+    'string' => ':attribute phải là chuỗi.',
+    'url' => ':attribute phải là URL hợp lệ.',
+    'attributes' => [
+        'action' => 'thao tác',
+        'account_name' => 'tên chủ tài khoản',
+        'account_number' => 'số tài khoản',
+        'bank_code' => 'mã ngân hàng',
+        'code' => 'mã quà tặng',
+        'event_id' => 'mã sự kiện',
+        'game_slug' => 'mã game',
+        'secret' => 'mã bảo mật',
+        'sub_amount' => 'số vật phẩm',
+        'telegram_id' => 'Telegram ID',
+        'turnstile_token' => 'mã Turnstile',
+        'type' => 'loại phần thưởng',
+        'vnd_amount' => 'số tiền rút',
+    ],
+];

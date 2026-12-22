@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Exceptions\ApiException;
+use App\Http\Controllers\Controller;
+use App\Models\FarmLevel;
+use App\Repositories\PlayerRepository;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class AuthController extends Controller
+{
+    public function me(Request $request, PlayerRepository $players): JsonResponse
+    {
+        $game = $this->gameFrom($request);
+        $user = $players->syncFromTelegram(
+            $game,
+            $this->telegramUserFrom($request),
+            $request->attributes->get('telegram_start_param'),
+            $request->ip(),
+            $request->header('X-TG-Platform'),
+        );
+
+        if ($user->is_banned) {
+            throw new ApiException('Tài khoản đã bị khóa.', 403);
+        }
+
+        $level = FarmLevel::query()
+            ->where('game_id', $game->id)
+            ->where('level', $user->farm_level)
+            ->first();
+
+        if ($level === null) {
+            throw new ApiException('Cấp độ game chưa được cấu hình.', 503);
+        }
+
+        return response()->json([
+            'game' => $game->publicConfig(),
+            'user' => $this->playerData($user),
+            'level_config' => [
+                'level' => $level->level,
+                'yield_per_shift' => $level->yield_per_shift,
+                'shift_minutes' => $level->shift_minutes,
+                'upgrade_sub_cost' => $level->upgrade_sub_cost,
+            ],
+        ]);
+    }
+}

@@ -58,9 +58,11 @@ class GameSeeder extends Seeder
                 'adsgram_secret',
                 'adsgram_reward_block_id',
                 'adsgram_speedup_block_id',
-            ] as $secretAttribute) {
-                if (filled($secrets[$secretAttribute] ?? null)) {
-                    $game->{$secretAttribute} = $secrets[$secretAttribute];
+                'community_chat_id',
+                'payout_channel_id',
+            ] as $configuredAttribute) {
+                if (filled($secrets[$configuredAttribute] ?? null)) {
+                    $game->{$configuredAttribute} = $secrets[$configuredAttribute];
                 }
             }
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\FarmLevel;
+use App\Models\User;
 use App\Repositories\PlayerRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,9 +36,15 @@ class AuthController extends Controller
             throw new ApiException('Cấp độ game chưa được cấu hình.', 503);
         }
 
+        $playerData = $this->playerData($user);
+        $playerData['ad_cooldown_remaining_seconds'] = $this->adCooldownRemainingSeconds(
+            $user,
+            $game->ad_cooldown_minutes,
+        );
+
         return response()->json([
             'game' => $game->publicConfig(),
-            'user' => $this->playerData($user),
+            'user' => $playerData,
             'level_config' => [
                 'level' => $level->level,
                 'yield_per_shift' => $level->yield_per_shift,
@@ -45,5 +52,16 @@ class AuthController extends Controller
                 'upgrade_sub_cost' => $level->upgrade_sub_cost,
             ],
         ]);
+    }
+
+    private function adCooldownRemainingSeconds(User $user, int $cooldownMinutes): int
+    {
+        if ($user->last_ad_at === null || ! $user->last_ad_at->isToday()) {
+            return 0;
+        }
+
+        $cooldownEndsAt = $user->last_ad_at->copy()->addMinutes($cooldownMinutes);
+
+        return max(0, $cooldownEndsAt->getTimestamp() - now()->getTimestamp());
     }
 }

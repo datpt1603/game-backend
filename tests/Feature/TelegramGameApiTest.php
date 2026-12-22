@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ChannelTaskCompletion;
 use App\Models\FarmLevel;
 use App\Models\Game;
 use App\Models\Giftcode;
@@ -146,6 +147,35 @@ it('starts a shift for an existing player with no harvest timer', function () {
     expect($response->json('user.harvest_ready_at'))->not->toBeNull();
 });
 
+it('returns the remaining main ad cooldown and clamps expired cooldowns to zero', function () {
+    config(['services.telegram.mobile_only' => false]);
+    $now = now()->startOfSecond();
+    $this->travelTo($now);
+
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'ad_cooldown_minutes' => 20,
+    ]);
+    createFarmLevel($game);
+    User::factory()->for($game)->create([
+        'telegram_id' => 3201,
+        'last_ad_at' => $now->copy()->subMinutes(5)->subSeconds(10),
+    ]);
+    User::factory()->for($game)->create([
+        'telegram_id' => 3202,
+        'last_ad_at' => $now->copy()->subMinutes(21),
+    ]);
+
+    $this->postJson('/api/auth/me', [], gameHeaders($game, 3201))
+        ->assertOk()
+        ->assertJsonPath('user.ad_cooldown_remaining_seconds', 890);
+
+    $this->postJson('/api/auth/me', [], gameHeaders($game, 3202))
+        ->assertOk()
+        ->assertJsonPath('user.ad_cooldown_remaining_seconds', 0);
+});
+
 it('treats a restricted Telegram channel member as joined', function () {
     config(['services.telegram.mobile_only' => false]);
     Http::preventStrayRequests();
@@ -167,6 +197,122 @@ it('treats a restricted Telegram channel member as joined', function () {
         ->assertOk()
         ->assertJsonPath('all_joined', true)
         ->assertJsonPath('channels.0.joined', true);
+});
+
+it('rewards a joined channel task only once', function () {
+    config(['services.telegram.mobile_only' => false]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.telegram.org/*' => Http::response([
+            'ok' => true,
+            'result' => ['status' => 'member'],
+        ]),
+    ]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'community_chat_id' => '@community',
+        'payout_channel_id' => '@payout',
+        'required_channels' => [
+            [
+                'chat_id' => '@community',
+                'reward_main' => 2500,
+            ],
+            ['chat_id' => '@payout', 'reward_main' => 5000],
+        ],
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 3601,
+        'main_balance' => 0,
+    ]);
+
+    $this->getJson('/api/channel-tasks', gameHeaders($game, 3601))
+        ->assertOk()
+        ->assertJsonPath('tasks.0.reward_main', 2500)
+        ->assertJsonPath('tasks.0.task_key', 'join_community')
+        ->assertJsonPath('tasks.0.is_member', true)
+        ->assertJsonPath('tasks.0.completed', false);
+
+    $this->postJson('/api/channel-tasks/claim', ['task_key' => 'join_community'], gameHeaders($game, 3601))
+        ->assertOk()
+        ->assertJsonPath('already_claimed', false)
+        ->assertJsonPath('task.completed', true);
+    $this->postJson('/api/channel-tasks/claim', ['task_key' => 'join_community'], gameHeaders($game, 3601))
+        ->assertOk()
+        ->assertJsonPath('already_claimed', true);
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 2500]);
+    $this->assertDatabaseCount('channel_task_completions', 1);
+});
+
+it('preserves previous channel task claims when migrating to task keys', function () {
+    config(['services.telegram.mobile_only' => false]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.telegram.org/*' => Http::response([
+            'ok' => true,
+            'result' => ['status' => 'member'],
+        ]),
+    ]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'community_chat_id' => '@community',
+        'required_channels' => [
+            ['chat_id' => '@community', 'reward_main' => 2500],
+        ],
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 3603,
+        'main_balance' => 0,
+    ]);
+    ChannelTaskCompletion::query()->create([
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'channel_id' => '@community',
+        'task_key' => 'legacy:@community',
+        'reward_main' => 2500,
+        'claimed_at' => now(),
+    ]);
+
+    $this->getJson('/api/channel-tasks', gameHeaders($game, 3603))
+        ->assertOk()
+        ->assertJsonPath('tasks.0.completed', true);
+    $this->postJson('/api/channel-tasks/claim', ['task_key' => 'join_community'], gameHeaders($game, 3603))
+        ->assertOk()
+        ->assertJsonPath('already_claimed', true);
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseCount('channel_task_completions', 1);
+});
+
+it('rejects channel task claims when the player is not a member', function () {
+    config(['services.telegram.mobile_only' => false]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.telegram.org/*' => Http::response([
+            'ok' => true,
+            'result' => ['status' => 'left'],
+        ]),
+    ]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'community_chat_id' => '@community',
+        'required_channels' => [
+            ['chat_id' => '@community', 'reward_main' => 2500],
+        ],
+    ]);
+    User::factory()->for($game)->create(['telegram_id' => 3602]);
+
+    $this->postJson(
+        '/api/channel-tasks/claim',
+        ['task_key' => 'join_community'],
+        gameHeaders($game, 3602),
+    )->assertUnprocessable()
+        ->assertJsonPath('message', 'Bạn chưa tham gia kênh này. Hãy tham gia rồi kiểm tra lại.');
+
+    $this->assertDatabaseCount('channel_task_completions', 0);
 });
 
 it('harvests one ready shift and records the balance in the same game', function () {
@@ -216,6 +362,32 @@ it('exchanges both currencies atomically at the configured ratio', function () {
 
     expect(WalletTransaction::query()->where('game_id', $game->id)->where('user_id', $player->id)->count())
         ->toBe(2);
+});
+
+it('allows a withdrawal when Turnstile is not configured', function () {
+    config([
+        'services.telegram.mobile_only' => false,
+        'services.turnstile.secret_key' => null,
+    ]);
+    Http::preventStrayRequests();
+
+    $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 6000,
+        'main_balance' => 55000000,
+    ]);
+
+    $this->postJson('/api/withdrawals', [
+        'vnd_amount' => 5000,
+        'bank_code' => 'VCB',
+        'account_number' => '0123456789',
+        'account_name' => 'TEST USER',
+    ], gameHeaders($game, 6000))
+        ->assertCreated()
+        ->assertJsonPath('withdrawal.status', 'pending');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseCount('withdrawals', 1);
 });
 
 it('requires valid Turnstile verification before creating a withdrawal', function () {
@@ -308,6 +480,29 @@ it('applies an AdsGram event only once', function () {
         ->toBe(1);
 });
 
+it('rejects an AdsGram callback without an event id', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'callback-secret',
+        'ad_reward_amount' => 300000,
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 7002,
+        'main_balance' => 0,
+    ]);
+    $query = [
+        'telegram_id' => 7002,
+        'type' => 'speedup',
+        'secret' => 'callback-secret',
+    ];
+
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))
+        ->assertUnprocessable();
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseCount('wallet_transactions', 0);
+});
+
 it('rejects a giftcode after the same player has redeemed it', function () {
     config(['services.telegram.mobile_only' => false]);
     $game = Game::factory()->create(['slug' => 'coffee', 'bot_token' => 'test-bot-token']);
@@ -372,6 +567,67 @@ it('refunds a rejected withdrawal only once', function () {
         'amount' => 55000000,
     ]);
     $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 55000000]);
+});
+
+it('keeps a paid withdrawal approved when Telegram payout notification fails', function () {
+    config(['services.telegram.mobile_only' => false]);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.telegram.org/*' => Http::response([
+            'ok' => false,
+            'description' => 'Forbidden',
+        ]),
+    ]);
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'bot_token' => 'test-bot-token',
+        'payout_channel_id' => '@configured-payout',
+        'main_currency_name' => 'Configured currency',
+    ]);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 673750261,
+        'main_balance' => 55000000,
+        'is_admin' => true,
+    ]);
+    $withdrawal = app(WithdrawalService::class)->createRequest(
+        $game,
+        $player->id,
+        5000,
+        'VCB',
+        '0123456789',
+        'TEST USER',
+        '127.0.0.1',
+    );
+
+    $this->postJson(
+        "/api/admin/withdrawals/{$withdrawal->id}/process",
+        ['action' => 'paid'],
+        gameHeaders($game, 673750261),
+    )->assertOk()->assertJsonPath('withdrawal.status', 'paid');
+
+    $this->assertDatabaseHas('withdrawals', ['id' => $withdrawal->id, 'status' => 'paid']);
+    Http::assertSent(fn ($request): bool =>
+        str_contains($request->url(), '/sendMessage')
+        && $request['chat_id'] === '@configured-payout'
+        && str_contains($request['text'], 'ID 673***261')
+        && str_contains($request['text'], 'Configured currency')
+        && ! str_contains($request['text'], '0123456789')
+    );
+});
+
+it('seeds Telegram channel ids from game-specific configuration', function () {
+    config([
+        'services.telegram.games.coffee.community_chat_id' => '@configured-community',
+        'services.telegram.games.coffee.payout_channel_id' => '@configured-payout',
+    ]);
+
+    $this->seed(GameSeeder::class);
+
+    $this->assertDatabaseHas('games', [
+        'slug' => 'coffee',
+        'community_chat_id' => '@configured-community',
+        'payout_channel_id' => '@configured-payout',
+    ]);
 });
 
 it('seeds ten four-hour levels for both sample games', function () {

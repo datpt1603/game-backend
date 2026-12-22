@@ -30,6 +30,8 @@ class Game extends Model
         'min_withdraw_vnd',
         'theme_config',
         'required_channels',
+        'community_chat_id',
+        'payout_channel_id',
         'is_active',
     ];
 
@@ -75,6 +77,8 @@ class Game extends Model
             'min_withdraw_vnd' => $this->min_withdraw_vnd,
             'theme_config' => $this->theme_config,
             'required_channels' => $this->required_channels ?? [],
+            'community_chat_id' => $this->community_chat_id,
+            'payout_channel_id' => $this->payout_channel_id,
         ];
     }
 

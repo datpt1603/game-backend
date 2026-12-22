@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminWithdrawalController;
 use App\Http\Controllers\Api\AdsgramCallbackController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\ChannelTaskController;
 use App\Http\Controllers\Api\FarmController;
 use App\Http\Controllers\Api\GameConfigController;
 use App\Http\Controllers\Api\ReferralController;
@@ -26,6 +27,14 @@ Route::middleware('tg.game:auth')->group(function (): void {
     Route::post('/auth/check-channels', [ChannelController::class, 'check'])
         ->middleware('throttle:15,1')
         ->name('auth.check-channels');
+
+    Route::get('/channel-tasks', [ChannelTaskController::class, 'index'])
+        ->middleware('throttle:20,1')
+        ->name('channel-tasks.index');
+
+    Route::post('/channel-tasks/claim', [ChannelTaskController::class, 'claim'])
+        ->middleware('throttle:5,1')
+        ->name('channel-tasks.claim');
 
     Route::post('/farm/harvest', [FarmController::class, 'harvest'])
         ->middleware('throttle:5,1')

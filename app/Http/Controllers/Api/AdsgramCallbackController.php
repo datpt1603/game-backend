@@ -20,11 +20,10 @@ class AdsgramCallbackController extends Controller
         $validated = $request->validate([
             'telegram_id' => ['required', 'integer', 'min:1'],
             'type' => ['required', 'in:main,speedup'],
-            'event_id' => ['nullable', 'string', 'max:191'],
+            'event_id' => ['required', 'string', 'max:191'],
             'secret' => ['required', 'string', 'max:512'],
         ]);
 
-        $eventId = $validated['event_id'] ?? ('adsgram_' . $validated['telegram_id'] . '_' . $validated['type'] . '_' . now()->timestamp);
         $game = $games->findBySlug($slug);
 
         if ($game === null) {
@@ -35,6 +34,11 @@ class AdsgramCallbackController extends Controller
             || $game->adsgram_secret === ''
             || ! hash_equals($game->adsgram_secret, $validated['secret'])) {
             throw new ApiException('Chữ ký callback không hợp lệ.', 403);
+        }
+
+        $eventId = trim($validated['event_id']);
+        if ($eventId === '') {
+            throw new ApiException('Mã sự kiện quảng cáo không hợp lệ.', 422);
         }
 
         $farm->handleAdReward(

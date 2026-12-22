@@ -34,13 +34,17 @@ class WithdrawalController extends Controller
             'bank_code' => ['required', 'string', 'max:30'],
             'account_number' => ['required', 'string', 'min:4', 'max:100'],
             'account_name' => ['required', 'string', 'max:150'],
-            'turnstile_token' => ['required', 'string', 'max:2048'],
+            'turnstile_token' => [
+                $turnstile->isConfigured() ? 'required' : 'nullable',
+                'string',
+                'max:2048',
+            ],
         ]);
 
         $game = $this->gameFrom($request);
         $player = $this->playerFromRequest($request, $game, $players);
 
-        if (! $turnstile->verify($validated['turnstile_token'], $request->ip())) {
+        if (! $turnstile->verify($validated['turnstile_token'] ?? null, $request->ip())) {
             throw new ApiException('Xác thực Turnstile thất bại.', 422);
         }
 

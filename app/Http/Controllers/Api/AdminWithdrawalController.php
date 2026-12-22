@@ -8,6 +8,7 @@ use App\Models\Withdrawal;
 use App\Repositories\GameRepository;
 use App\Repositories\PlayerRepository;
 use App\Repositories\WithdrawalRepository;
+use App\Services\TelegramPayoutNotifier;
 use App\Services\WithdrawalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,17 +80,22 @@ class AdminWithdrawalController extends Controller
         Request $request,
         int $id,
         WithdrawalService $withdrawals,
+        TelegramPayoutNotifier $payoutNotifier,
     ): JsonResponse {
         $validated = $request->validate([
             'action' => ['required', 'in:paid,rejected'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
+        $game = $this->gameFrom($request);
         $processed = $withdrawals->process(
-            $this->gameFrom($request),
+            $game,
             $id,
             $validated['action'],
             $validated['note'] ?? null,
         );
+        if ($processed->status === 'paid') {
+            $payoutNotifier->notifyPaidWithdrawal($game, $processed);
+        }
 
         return response()->json([
             'message' => $processed->status === 'paid' ? 'Đã duyệt lệnh rút.' : 'Đã từ chối và hoàn tiền.',

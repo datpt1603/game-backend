@@ -4,14 +4,28 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class TurnstileService
 {
-    public function verify(string $token, ?string $ip = null): bool
+    public function isConfigured(): bool
     {
         $secret = config('services.turnstile.secret_key');
-        if (! is_string($secret) || $secret === '') {
-            throw new ApiException('Cloudflare Turnstile chưa được cấu hình.', 503);
+
+        return is_string($secret) && trim($secret) !== '';
+    }
+
+    public function verify(?string $token, ?string $ip = null): bool
+    {
+        if (! $this->isConfigured()) {
+            Log::warning('Turnstile verification skipped because no secret key is configured.');
+
+            return true;
+        }
+
+        $secret = config('services.turnstile.secret_key');
+        if (! is_string($token) || trim($token) === '') {
+            return false;
         }
 
         $payload = [

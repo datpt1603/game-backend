@@ -45,6 +45,8 @@ return [
                 'adsgram_secret' => env('ADS_COFFEE_SECRET'),
                 'adsgram_reward_block_id' => env('ADSGRAM_COFFEE_REWARD_BLOCK_ID'),
                 'adsgram_speedup_block_id' => env('ADSGRAM_COFFEE_SPEEDUP_BLOCK_ID'),
+                'community_chat_id' => env('TELEGRAM_COFFEE_COMMUNITY_CHAT_ID'),
+                'payout_channel_id' => env('TELEGRAM_COFFEE_PAYOUT_CHANNEL_ID'),
             ],
             'chicken' => [
                 'bot_token' => env('TELEGRAM_CHICKEN_BOT_TOKEN'),
@@ -52,6 +54,8 @@ return [
                 'adsgram_secret' => env('ADS_CHICKEN_SECRET'),
                 'adsgram_reward_block_id' => env('ADSGRAM_CHICKEN_REWARD_BLOCK_ID'),
                 'adsgram_speedup_block_id' => env('ADSGRAM_CHICKEN_SPEEDUP_BLOCK_ID'),
+                'community_chat_id' => env('TELEGRAM_CHICKEN_COMMUNITY_CHAT_ID'),
+                'payout_channel_id' => env('TELEGRAM_CHICKEN_PAYOUT_CHANNEL_ID'),
             ],
         ],
     ],

@@ -47,22 +47,14 @@ class GameSeeder extends Seeder
 
         foreach ($games as $attributes) {
             $slug = $attributes['slug'];
-            $secrets = config("services.telegram.games.{$slug}", []);
+            $gameConfig = config("services.telegram.games.{$slug}", []);
             $game = Game::query()->firstOrNew(['slug' => $slug]);
             $isNew = ! $game->exists;
             $game->fill($attributes);
 
-            foreach ([
-                'bot_token',
-                'bot_username',
-                'adsgram_secret',
-                'adsgram_reward_block_id',
-                'adsgram_speedup_block_id',
-                'community_chat_id',
-                'payout_channel_id',
-            ] as $configuredAttribute) {
-                if (filled($secrets[$configuredAttribute] ?? null)) {
-                    $game->{$configuredAttribute} = $secrets[$configuredAttribute];
+            foreach ($gameConfig as $attribute => $value) {
+                if (in_array($attribute, $game->getFillable(), true) && filled($value)) {
+                    $game->{$attribute} = $value;
                 }
             }
 

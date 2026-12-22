@@ -615,18 +615,30 @@ it('keeps a paid withdrawal approved when Telegram payout notification fails', f
     );
 });
 
-it('seeds Telegram channel ids from game-specific configuration', function () {
+it('seeds game database fields from game-specific configuration', function () {
     config([
+        'services.telegram.games.coffee.bot_token' => 'configured-bot-token',
+        'services.telegram.games.coffee.bot_username' => 'configured-coffee-bot',
+        'services.telegram.games.coffee.adsgram_secret' => 'configured-ads-secret',
+        'services.telegram.games.coffee.adsgram_reward_block_id' => 'configured-reward-block',
+        'services.telegram.games.coffee.adsgram_speedup_block_id' => 'configured-speedup-block',
         'services.telegram.games.coffee.community_chat_id' => '@configured-community',
         'services.telegram.games.coffee.payout_channel_id' => '@configured-payout',
+        'services.telegram.games.coffee.main_per_vnd' => 12000,
     ]);
 
     $this->seed(GameSeeder::class);
 
     $this->assertDatabaseHas('games', [
         'slug' => 'coffee',
+        'bot_token' => 'configured-bot-token',
+        'bot_username' => 'configured-coffee-bot',
+        'adsgram_secret' => 'configured-ads-secret',
+        'adsgram_reward_block_id' => 'configured-reward-block',
+        'adsgram_speedup_block_id' => 'configured-speedup-block',
         'community_chat_id' => '@configured-community',
         'payout_channel_id' => '@configured-payout',
+        'main_per_vnd' => 12000,
     ]);
 });
 

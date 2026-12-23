@@ -252,7 +252,9 @@ class FarmService
             }
 
             $user->harvest_ready_at = $user->harvest_ready_at->subMinutes($game->ad_reduce_minutes);
-            if ($user->harvest_ready_at->isPast()) {
+            if ($user->harvest_ready_at->isFuture()) {
+                $user->harvest_notified_at = null;
+            } else {
                 $user->harvest_ready_at = now();
             }
             $user->save();
@@ -297,6 +299,7 @@ class FarmService
         $previousReadyAt = $user->harvest_ready_at;
         $user->main_balance = $this->increaseBalance($user->main_balance, $level->yield_per_shift);
         $user->harvest_ready_at = now()->addMinutes($level->shift_minutes);
+        $user->harvest_notified_at = null;
         $user->save();
 
         $this->transactions->record(

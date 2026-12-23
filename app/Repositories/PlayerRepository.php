@@ -87,6 +87,7 @@ class PlayerRepository
                             : $inviter->id,
                         'farm_level' => 1,
                         'harvest_ready_at' => now()->addMinutes($currentLevel->shift_minutes),
+                        'harvest_notified_at' => null,
                         'last_ip' => $ip,
                         'last_platform' => $platform,
                     ],
@@ -105,6 +106,7 @@ class PlayerRepository
                     }
 
                     $user->harvest_ready_at = now()->addMinutes($currentLevel->shift_minutes);
+                    $user->harvest_notified_at = null;
                 }
 
                 $user->fill([

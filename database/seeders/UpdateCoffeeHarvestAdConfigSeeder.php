@@ -12,23 +12,12 @@ class UpdateCoffeeHarvestAdConfigSeeder extends Seeder
      */
     public function run(): void
     {
-        $game = Game::query()
-            ->whereKey(67314)
+        $updated = DB::table('games')
             ->where('slug', 'coffee')
-            ->firstOrFail();
-
-        $requireAdOnHarvest = filter_var(
-            config('services.telegram.games.coffee.require_ad_on_harvest', true),
-            FILTER_VALIDATE_BOOLEAN,
-            FILTER_NULL_ON_FAILURE,
-        );
-        $game->require_ad_on_harvest = $requireAdOnHarvest ?? true;
-
-        $harvestBlockId = config('services.telegram.games.coffee.adsgram_harvest_block_id');
-        if (filled($harvestBlockId)) {
-            $game->adsgram_harvest_block_id = $harvestBlockId;
-        }
-
-        $game->save();
+            ->update([
+                'adsgram_harvest_block_id' => '67314',
+                'require_ad_on_harvest' => true,
+                'updated_at' => now(),
+            ]);
     }
 }

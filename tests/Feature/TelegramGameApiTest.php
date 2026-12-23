@@ -10,6 +10,7 @@ use App\Models\WalletTransaction;
 use App\Services\FarmService;
 use App\Services\WithdrawalService;
 use Database\Seeders\GameSeeder;
+use Database\Seeders\UpdateCoffeeHarvestAdConfigSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 
@@ -782,4 +783,31 @@ it('requires harvest ads for coffee by default but not for chicken', function ()
         'slug' => 'chicken',
         'require_ad_on_harvest' => false,
     ]);
+});
+
+it('updates harvest ad settings only for coffee game id 67314', function () {
+    $coffee = Game::factory()->create([
+        'id' => 67314,
+        'slug' => 'coffee',
+        'name' => 'Configured Coffee',
+        'require_ad_on_harvest' => false,
+    ]);
+    $otherGame = Game::factory()->create([
+        'slug' => 'chicken',
+        'require_ad_on_harvest' => false,
+    ]);
+    config([
+        'services.telegram.games.coffee.adsgram_harvest_block_id' => 'coffee-harvest-block',
+        'services.telegram.games.coffee.require_ad_on_harvest' => true,
+    ]);
+
+    $this->seed(UpdateCoffeeHarvestAdConfigSeeder::class);
+
+    $coffee->refresh();
+    $otherGame->refresh();
+    expect($coffee->adsgram_harvest_block_id)->toBe('coffee-harvest-block');
+    expect($coffee->require_ad_on_harvest)->toBeTrue();
+    expect($coffee->name)->toBe('Configured Coffee');
+    expect($otherGame->require_ad_on_harvest)->toBeFalse();
+    expect($otherGame->adsgram_harvest_block_id)->toBeNull();
 });

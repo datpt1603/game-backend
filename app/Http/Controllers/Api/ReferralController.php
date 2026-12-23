@@ -15,7 +15,7 @@ class ReferralController extends Controller
         $player = $this->playerFromRequest($request, $game, $players);
         $referrals = $player->referrals()
             ->where('game_id', $game->id)
-            ->select(['id', 'telegram_id', 'username', 'first_name', 'created_at'])
+            ->select(['id', 'telegram_id', 'username', 'first_name', 'main_balance', 'created_at'])
             ->orderByDesc('id')
             ->paginate(20);
 

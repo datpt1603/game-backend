@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
+use App\Models\AdsgramCallbackLog;
 use App\Repositories\GameRepository;
 use App\Services\FarmService;
 use Illuminate\Http\JsonResponse;
@@ -38,12 +39,26 @@ class AdsgramCallbackController extends Controller
             throw new ApiException('Chữ ký callback không hợp lệ.', 403);
         }
 
-        $farm->handleAdReward(
-            $game,
-            (int) $validated['telegram_id'],
-            $validated['type'],
-            $eventId,
-        );
+        $telegramId = (int) $validated['telegram_id'];
+        $callbackLog = AdsgramCallbackLog::query()->create([
+            'game_id' => $game->id,
+            'telegram_id' => $telegramId,
+            'callback_type' => $validated['type'],
+            'event_id' => $eventId,
+            'status' => 'received',
+        ]);
+
+        try {
+            $farm->handleAdReward($game, $telegramId, $validated['type'], $eventId);
+            $callbackLog->update(['status' => 'processed']);
+        } catch (ApiException $exception) {
+            $callbackLog->update([
+                'status' => 'rejected',
+                'error_message' => $exception->getMessage(),
+            ]);
+
+            throw $exception;
+        }
 
         return response()->json(['ok' => true]);
     }

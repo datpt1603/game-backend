@@ -1,17 +1,20 @@
 <?php
 
 use App\Exceptions\ApiException;
+use App\Http\Controllers\Api\ReferralController;
 use App\Models\ChannelTaskCompletion;
 use App\Models\FarmLevel;
 use App\Models\Game;
 use App\Models\Giftcode;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Repositories\PlayerRepository;
 use App\Services\FarmService;
 use App\Services\WithdrawalService;
 use Database\Seeders\GameSeeder;
 use Database\Seeders\UpdateCoffeeHarvestAdConfigSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -76,6 +79,42 @@ it('returns public game configuration without secrets', function () {
         ->assertJsonPath('game.require_ad_on_harvest', true)
         ->assertJsonMissing(['bot_token' => 'private-bot-token'])
         ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
+});
+
+it('returns only same-game referrals with integer main balances and public fields', function () {
+    $game = Game::factory()->create(['slug' => 'coffee']);
+    $otherGame = Game::factory()->create(['slug' => 'chicken']);
+    $inviter = User::factory()->for($game)->create(['telegram_id' => 2101]);
+    $sameGameReferral = User::factory()->for($game)->create([
+        'telegram_id' => 2102,
+        'referred_by' => $inviter->id,
+        'main_balance' => 12500,
+        'sub_balance' => 900,
+    ]);
+    User::factory()->for($otherGame)->create([
+        'telegram_id' => 2103,
+        'referred_by' => $inviter->id,
+        'main_balance' => 999999,
+    ]);
+    $request = Request::create('/api/referrals');
+    $request->attributes->set('game', $game);
+    $request->attributes->set('telegram_user', ['id' => $inviter->telegram_id]);
+
+    $response = app(ReferralController::class)->index($request, app(PlayerRepository::class));
+    $payload = $response->getData(true);
+
+    expect($response->getStatusCode())->toBe(200);
+    expect($payload['data'])->toHaveCount(1);
+    expect($payload['data'][0]['id'])->toBe($sameGameReferral->id);
+    expect($payload['data'][0]['main_balance'])->toBe(12500);
+    expect(array_keys($payload['data'][0]))->toBe([
+        'id',
+        'telegram_id',
+        'username',
+        'first_name',
+        'main_balance',
+        'created_at',
+    ]);
 });
 
 it('returns 401 when Telegram init data has an invalid signature', function () {

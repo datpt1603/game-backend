@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\AdminWithdrawalController;
+use App\Http\Controllers\Api\AdminAuthController;
+use App\Http\Controllers\Api\AdminManagementController;
 use App\Http\Controllers\Api\AdsgramCallbackController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChannelController;
@@ -11,6 +13,28 @@ use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\ShopController;
 use App\Http\Controllers\Api\WithdrawalController;
 use Illuminate\Support\Facades\Route;
+
+Route::post('/admin/auth/login', [AdminAuthController::class, 'login'])
+    ->middleware('throttle:10,1')
+    ->name('admin.auth.login');
+
+Route::middleware('auth:sanctum')->prefix('admin')->name('admin.')->group(function (): void {
+    Route::get('/auth/me', [AdminAuthController::class, 'me'])->name('auth.me');
+    Route::delete('/auth/logout', [AdminAuthController::class, 'logout'])->name('auth.logout');
+    Route::get('/games', [AdminManagementController::class, 'games'])->name('games.index');
+
+    Route::middleware('admin.api')->group(function (): void {
+        Route::get('/dashboard', [AdminManagementController::class, 'dashboard'])->name('dashboard');
+        Route::patch('/games/{slug}', [AdminManagementController::class, 'updateGame'])
+            ->where('slug', '[A-Za-z0-9_-]+')
+            ->name('games.update');
+        Route::get('/users', [AdminManagementController::class, 'users'])->name('users.index');
+        Route::get('/users/{id}', [AdminManagementController::class, 'user'])
+            ->whereNumber('id')
+            ->name('users.show');
+        Route::get('/logs', [AdminManagementController::class, 'logs'])->name('logs.index');
+    });
+});
 
 Route::get('/ads/{slug}/reward-callback', [AdsgramCallbackController::class, 'reward'])
     ->name('adsgram.reward-callback');

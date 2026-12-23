@@ -3,8 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Exceptions\ApiException;
+use App\Models\AdminAccount;
+use App\Models\Game;
 use App\Repositories\GameRepository;
 use Closure;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
 use JsonException;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +21,29 @@ class ResolveGameAndTelegram
         $slug = trim((string) $request->header('X-Game-Slug'));
         if ($slug === '') {
             throw new ApiException('Thiếu header X-Game-Slug.', 400);
+        }
+
+        $admin = Auth::guard('sanctum')->user();
+        if ($admin instanceof AdminAccount) {
+            $gameIds = $admin->games()->pluck('games.id')->all();
+            if ($gameIds === []) {
+                throw new ApiException('Tài khoản chưa được cấp quyền quản trị game.', 403);
+            }
+
+            $request->attributes->set('admin_game_ids', $gameIds);
+            if ($slug === 'all') {
+                return $next($request);
+            }
+
+            $game = Game::query()->where('slug', $slug)->first();
+            if ($game === null || ! in_array($game->id, $gameIds, true)) {
+                throw new ApiException('Không đủ quyền quản trị game này.', 403);
+            }
+
+            $request->attributes->set('admin_account', $admin);
+            $request->attributes->set('game', $game);
+
+            return $next($request);
         }
 
         $game = $this->games->findActiveBySlug($slug);

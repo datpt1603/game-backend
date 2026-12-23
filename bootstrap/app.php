@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\RequireGameAdmin;
+use App\Http\Middleware\RequireAdminApiAccess;
 use App\Http\Middleware\ResolveGameAndTelegram;
 use App\Http\Middleware\SetApiLocale;
 use Illuminate\Foundation\Application;
@@ -24,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'tg.game' => ResolveGameAndTelegram::class,
             'tg.admin' => RequireGameAdmin::class,
+            'admin.api' => RequireAdminApiAccess::class,
         ]);
         $middleware->appendToGroup('api', SetApiLocale::class);
     })

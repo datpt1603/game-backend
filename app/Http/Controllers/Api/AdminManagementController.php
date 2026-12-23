@@ -67,7 +67,9 @@ class AdminManagementController extends Controller
             throw new ApiException('Không đủ quyền quản trị.', 403);
         }
 
-        $games = $admin->games()->orderBy('name')->get()
+        $games = ($admin->is_master ? Game::query() : $admin->games())
+            ->orderBy('name')
+            ->get()
             ->map(fn (Game $game): array => $this->gameData($game));
 
         return response()->json(['data' => $games]);

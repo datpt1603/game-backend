@@ -7,8 +7,8 @@ use App\Models\AdminAccount;
 use App\Models\Game;
 use App\Repositories\GameRepository;
 use Closure;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use JsonException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -25,7 +25,9 @@ class ResolveGameAndTelegram
 
         $admin = Auth::guard('sanctum')->user();
         if ($admin instanceof AdminAccount) {
-            $gameIds = $admin->games()->pluck('games.id')->all();
+            $gameIds = $admin->is_master
+                ? Game::query()->pluck('id')->all()
+                : $admin->games()->pluck('games.id')->all();
             if ($gameIds === []) {
                 throw new ApiException('Tài khoản chưa được cấp quyền quản trị game.', 403);
             }

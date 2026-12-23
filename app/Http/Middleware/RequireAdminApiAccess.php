@@ -17,7 +17,9 @@ class RequireAdminApiAccess
             throw new ApiException('Không đủ quyền quản trị.', 403);
         }
 
-        $gameIds = $admin->games()->pluck('games.id')->all();
+        $gameIds = $admin->is_master
+            ? Game::query()->pluck('id')->all()
+            : $admin->games()->pluck('games.id')->all();
         if ($gameIds === []) {
             throw new ApiException('Tài khoản chưa được cấp quyền quản trị game.', 403);
         }

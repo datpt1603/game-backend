@@ -106,6 +106,45 @@ it('scopes dashboard, player search, and callback logs to the selected game', fu
         ->assertJsonPath('tasks', null);
 });
 
+it('gives master admins access to all current games without game assignments', function () {
+    $game = Game::factory()->create(['slug' => 'coffee']);
+    $admin = AdminAccount::query()->create([
+        'name' => 'Master',
+        'email' => 'master@example.com',
+        'password' => 'a-strong-password',
+    ]);
+    $admin->forceFill(['is_master' => true])->save();
+    $futureGame = Game::factory()->create(['slug' => 'chicken']);
+
+    $headers = ['Authorization' => 'Bearer '.adminDashboardToken($admin)];
+    $this->postJson('/api/admin/auth/login', [
+        'email' => $admin->email,
+        'password' => 'a-strong-password',
+    ])->assertOk()
+        ->assertJsonPath('admin.is_master', true)
+        ->assertJsonCount(2, 'admin.games');
+
+    $this->getJson('/api/admin/auth/me', $headers)
+        ->assertOk()
+        ->assertJsonPath('admin.is_master', true)
+        ->assertJsonCount(2, 'admin.games');
+
+    $this->getJson('/api/admin/games', $headers)
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
+
+    $this->getJson('/api/admin/dashboard', $headers + ['X-Game-Slug' => 'all'])
+        ->assertOk()
+        ->assertJsonPath('stats.active_games', 2);
+
+    $this->patchJson('/api/admin/games/chicken', ['name' => 'Chicken Master Edit'], $headers + ['X-Game-Slug' => 'chicken'])
+        ->assertOk()
+        ->assertJsonPath('game.name', 'Chicken Master Edit');
+
+    expect($game->exists)->toBeTrue();
+    expect($futureGame->exists)->toBeTrue();
+});
+
 it('reuses the existing withdrawal endpoints for scoped admin-account sessions', function () {
     $game = Game::factory()->create(['slug' => 'coffee']);
     $admin = AdminAccount::query()->create([

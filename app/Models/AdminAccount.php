@@ -25,6 +25,7 @@ class AdminAccount extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'is_master' => 'boolean',
         ];
     }
 

@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class CreateAdminAccount extends Command
 {
-    protected $signature = 'admin:create {email} {games*}';
+    protected $signature = 'admin:create {email} {games?*} {--master : Grant access to every current and future game.}';
 
     protected $description = 'Create an admin account and grant access to one or more games.';
 
@@ -31,8 +31,15 @@ class CreateAdminAccount extends Command
             static fn (string $slug): string => trim($slug),
             $this->argument('games'),
         )));
-        $games = Game::query()->whereIn('slug', $slugs)->get();
-        if ($games->count() !== count($slugs)) {
+        $isMaster = (bool) $this->option('master');
+        if (! $isMaster && $slugs === []) {
+            $this->error('Provide at least one game slug or use --master.');
+
+            return self::FAILURE;
+        }
+
+        $games = $isMaster ? collect() : Game::query()->whereIn('slug', $slugs)->get();
+        if (! $isMaster && $games->count() !== count($slugs)) {
             $this->error('One or more game slugs do not exist.');
 
             return self::FAILURE;
@@ -56,9 +63,13 @@ class CreateAdminAccount extends Command
             'email' => $email,
             'password' => $password,
         ]);
+        if ($isMaster) {
+            $admin->forceFill(['is_master' => true])->save();
+        }
         $admin->games()->sync($games->modelKeys());
 
-        $this->info("Admin account {$email} created with access to: ".$games->pluck('slug')->implode(', '));
+        $access = $isMaster ? 'all current and future games' : $games->pluck('slug')->implode(', ');
+        $this->info("Admin account {$email} created with access to: {$access}");
 
         return self::SUCCESS;
     }

@@ -186,7 +186,7 @@ Frontend gửi token Turnstile vào `turnstile_token`; backend xác minh token v
 
 ## Quản trị rút tiền
 
-Dashboard web dùng tài khoản quản trị riêng, token Sanctum hết hạn sau 12 giờ và quyền được giới hạn theo game qua bảng `admin_game`. Tạo tài khoản đầu tiên bằng `php artisan admin:create <email> <game-slug...>`; lệnh sẽ hỏi mật khẩu và không yêu cầu tài khoản Telegram.
+Dashboard web dùng tài khoản quản trị riêng và token Sanctum hết hạn sau 12 giờ. Admin thường bị giới hạn theo game qua bảng `admin_game`; master có quyền trên tất cả game hiện tại và game tạo sau này. Tạo admin theo game bằng `php artisan admin:create <email> <game-slug...>`, hoặc tạo master bằng `php artisan admin:create <email> --master`. Cả hai lệnh đều hỏi mật khẩu và không yêu cầu tài khoản Telegram. Có thể cấp hoặc thu hồi master cho tài khoản hiện tại bằng `php artisan admin:master <email>` hoặc `php artisan admin:master <email> --revoke`.
 
 | Method | Path | Mô tả |
 |---|---|---|

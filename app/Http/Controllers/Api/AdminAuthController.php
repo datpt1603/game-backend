@@ -26,7 +26,7 @@ class AdminAuthController extends Controller
             throw new ApiException('Email hoặc mật khẩu không chính xác.', 401);
         }
 
-        if (! $admin->games()->exists()) {
+        if (! $admin->is_master && ! $admin->games()->exists()) {
             throw new ApiException('Tài khoản chưa được cấp quyền quản trị game.', 403);
         }
 
@@ -48,7 +48,7 @@ class AdminAuthController extends Controller
         if (! $admin instanceof AdminAccount) {
             throw new ApiException('Phiên đăng nhập không hợp lệ.', 401);
         }
-        if (! $admin->games()->exists()) {
+        if (! $admin->is_master && ! $admin->games()->exists()) {
             throw new ApiException('Tài khoản không còn quyền quản trị game.', 403);
         }
 
@@ -66,7 +66,7 @@ class AdminAuthController extends Controller
     }
 
     /**
-     * @return array{id: int, name: string, email: string, games: array<int, array{id: int, slug: string, name: string, is_active: bool}>}
+     * @return array{id: int, name: string, email: string, is_master: bool, games: array<int, array{id: int, slug: string, name: string, is_active: bool}>}
      */
     private function adminData(AdminAccount $admin): array
     {
@@ -74,7 +74,8 @@ class AdminAuthController extends Controller
             'id' => $admin->id,
             'name' => $admin->name,
             'email' => $admin->email,
-            'games' => $admin->games()
+            'is_master' => $admin->is_master,
+            'games' => ($admin->is_master ? Game::query() : $admin->games())
                 ->orderBy('name')
                 ->get(['games.id', 'games.slug', 'games.name', 'games.is_active'])
                 ->map(fn (Game $game): array => [

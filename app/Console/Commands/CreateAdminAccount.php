@@ -66,7 +66,9 @@ class CreateAdminAccount extends Command
         if ($isMaster) {
             $admin->forceFill(['is_master' => true])->save();
         }
-        $admin->games()->sync($games->modelKeys());
+        if (! $isMaster) {
+            $admin->games()->sync($games->modelKeys());
+        }
 
         $access = $isMaster ? 'all current and future games' : $games->pluck('slug')->implode(', ');
         $this->info("Admin account {$email} created with access to: {$access}");

@@ -15,6 +15,22 @@ function adminDashboardToken(AdminAccount $admin): string
     return $admin->createToken('test-admin', ['admin'])->plainTextToken;
 }
 
+it('creates a master admin without requiring game slugs', function () {
+    $this->artisan('admin:create', [
+        'email' => 'master@example.com',
+        'games' => [],
+        '--master' => true,
+    ])
+        ->expectsQuestion('Password (minimum 12 characters)', 'a-strong-password')
+        ->expectsQuestion('Confirm password', 'a-strong-password')
+        ->expectsOutputToContain('all current and future games')
+        ->assertExitCode(0);
+
+    $admin = AdminAccount::query()->where('email', 'master@example.com')->firstOrFail();
+    expect($admin->is_master)->toBeTrue()
+        ->and($admin->games()->exists())->toBeFalse();
+});
+
 it('issues a Sanctum token for valid admin credentials and returns only authorized games', function () {
     $game = Game::factory()->create([
         'slug' => 'coffee',

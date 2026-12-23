@@ -67,6 +67,9 @@ it('returns public game configuration without secrets', function () {
         'slug' => 'coffee',
         'bot_token' => 'private-bot-token',
         'adsgram_secret' => 'private-ads-secret',
+        'monetag_zone_id' => 'coffee-zone',
+        'monetag_secret' => 'private-monetag-secret',
+        'monetag_enabled' => true,
         'adsgram_harvest_block_id' => 'coffee-harvest-block',
         'require_ad_on_harvest' => true,
     ]);
@@ -77,8 +80,11 @@ it('returns public game configuration without secrets', function () {
         ->assertJsonPath('game.slug', 'coffee')
         ->assertJsonPath('game.adsgram_harvest_block_id', 'coffee-harvest-block')
         ->assertJsonPath('game.require_ad_on_harvest', true)
+        ->assertJsonPath('game.monetag_zone_id', 'coffee-zone')
+        ->assertJsonPath('game.monetag_enabled', true)
         ->assertJsonMissing(['bot_token' => 'private-bot-token'])
-        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
+        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret'])
+        ->assertJsonMissing(['monetag_secret' => 'private-monetag-secret']);
 });
 
 it('returns only same-game referrals with integer main balances and public fields', function () {

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ChannelTaskController;
 use App\Http\Controllers\Api\FarmController;
 use App\Http\Controllers\Api\GameConfigController;
+use App\Http\Controllers\Api\MonetagPostbackController;
 use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\ShopController;
 use App\Http\Controllers\Api\WithdrawalController;
@@ -39,6 +40,9 @@ Route::middleware('auth:sanctum')->prefix('admin')->name('admin.')->group(functi
 
 Route::get('/ads/{slug}/reward-callback', [AdsgramCallbackController::class, 'reward'])
     ->name('adsgram.reward-callback');
+
+Route::get('/ads/monetag/postback', MonetagPostbackController::class)
+    ->name('monetag.postback');
 
 Route::get('/game-config', [GameConfigController::class, 'show'])
     ->middleware('tg.game:public')

@@ -4,7 +4,7 @@ REST API cho Telegram Mini App. Base URL production có dạng `https://<domain>
 
 ## Chọn game và xác thực Telegram
 
-Tất cả endpoint game, trừ AdsGram callback, yêu cầu:
+Tất cả endpoint game, trừ callback AdsGram và Monetag, yêu cầu:
 
 ```http
 Accept: application/json
@@ -40,7 +40,8 @@ curl -X POST 'https://<domain>/api/auth/me' \
 
 ### `GET /game-config`
 
-Chỉ cần `X-Game-Slug`. Không trả về `bot_token` hoặc `adsgram_secret`.
+Chỉ cần `X-Game-Slug`. Không trả về `bot_token`, `adsgram_secret` hoặc `monetag_secret`.
+Thông tin công khai có thêm `monetag_zone_id` và `monetag_enabled`.
 
 Response:
 
@@ -256,6 +257,31 @@ Response thành công:
   "ok": true
 }
 ```
+
+## Postback Monetag (server-to-server)
+
+### `GET /ads/monetag/postback`
+
+Tìm game đang bật Monetag theo `zone_id`; callback không dùng header Telegram. Các query parameters gồm `secret`, `ymid`, `telegram_id`, `event_type`, `reward_event_type`, `zone_id`, `sub_zone_id`, `request_var` và `estimated_price`. Secret phải khớp với `games.monetag_secret`.
+
+Chỉ `reward_event_type=valued` được xử lý. `ymid` có unique index trong `monetag_postback_logs`, nên các lần retry hoặc event `impression`/`click` trùng một lượt không cộng thưởng lặp lại. `request_var` nhận `main`, `speedup`, `harvest`; Rewarded Popup được nhận diện bằng `pop_bonus` hoặc hậu tố `_pop_bonus`. Reward Popup trả 10% `ad_reward_amount` (tối thiểu 1 đơn vị) và áp dụng cooldown theo `games.ad_cooldown_minutes` (trạng thái còn lại được trả trong `POST /auth/me` qua `user.pop_bonus_cooldown_remaining_seconds`).
+
+Ví dụ kiểm thử:
+
+```powershell
+curl.exe -G "https://<domain>/api/ads/monetag/postback" `
+  --data-urlencode "secret=<MONETAG_SECRET>" `
+  --data-urlencode "ymid=coffee_123456_main_1730000000_abcd" `
+  --data-urlencode "telegram_id=123456" `
+  --data-urlencode "event_type=impression" `
+  --data-urlencode "reward_event_type=valued" `
+  --data-urlencode "zone_id=<MONETAG_ZONE_ID>" `
+  --data-urlencode "sub_zone_id=123" `
+  --data-urlencode "request_var=main" `
+  --data-urlencode "estimated_price=0.01"
+```
+
+Secret không được lưu trong bảng log; log ứng dụng cũng che giá trị secret. Callback đã xử lý, bị từ chối theo quy tắc thưởng hoặc trùng `ymid` đều trả HTTP 200; secret sai hoặc zone chưa bật trả HTTP 403.
 
 ## Lỗi và mã trạng thái
 

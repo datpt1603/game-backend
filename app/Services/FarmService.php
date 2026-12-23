@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\ApiException;
 use App\Models\FarmLevel;
 use App\Models\Game;
+use App\Models\MonetagPostbackLog;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Repositories\PlayerRepository;
@@ -185,6 +186,59 @@ class FarmService
             }
 
             $giftcode->increment('used_count');
+
+            return $user;
+        });
+    }
+
+    public function handleMonetagPopBonus(Game $game, int $telegramId, string $eventId): User
+    {
+        if (trim($eventId) === '') {
+            throw new ApiException('Mã sự kiện quảng cáo không hợp lệ.', 422);
+        }
+
+        return DB::transaction(function () use ($game, $telegramId, $eventId): User {
+            $user = $this->players->lockByTelegramId($game, $telegramId);
+            $this->ensureCanPlay($user);
+
+            $existingEvent = WalletTransaction::query()
+                ->where('game_id', $game->id)
+                ->where('type', 'ad_reward')
+                ->where('ref_id', $eventId)
+                ->exists();
+
+            if ($existingEvent) {
+                return $user;
+            }
+
+            if ($game->ad_cooldown_minutes > 0) {
+                $inCooldown = MonetagPostbackLog::query()
+                    ->where('game_id', $game->id)
+                    ->where('user_id', $user->id)
+                    ->where('callback_type', 'pop_bonus')
+                    ->where('status', 'processed')
+                    ->where('ymid', '!=', $eventId)
+                    ->where('created_at', '>', now()->subMinutes($game->ad_cooldown_minutes))
+                    ->exists();
+
+                if ($inCooldown) {
+                    throw new ApiException('Vui lòng chờ trước khi mở ưu đãi tiếp theo.', 429);
+                }
+            }
+
+            $bonus = max(1, intdiv($game->ad_reward_amount, 10));
+            $user->main_balance = $this->increaseBalance($user->main_balance, $bonus);
+            $user->save();
+
+            $this->transactions->record(
+                $game,
+                $user,
+                'main',
+                $bonus,
+                $user->main_balance,
+                'ad_reward',
+                $eventId,
+            );
 
             return $user;
         });

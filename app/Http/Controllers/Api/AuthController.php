@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\FarmLevel;
+use App\Models\Game;
+use App\Models\MonetagPostbackLog;
 use App\Models\User;
 use App\Repositories\PlayerRepository;
 use Illuminate\Http\JsonResponse;
@@ -41,6 +43,11 @@ class AuthController extends Controller
             $user,
             $game->ad_cooldown_minutes,
         );
+        $playerData['pop_bonus_cooldown_remaining_seconds'] = $this->popBonusCooldownRemainingSeconds(
+            $game,
+            $user,
+            $game->ad_cooldown_minutes,
+        );
 
         return response()->json([
             'game' => $game->publicConfig(),
@@ -61,6 +68,30 @@ class AuthController extends Controller
         }
 
         $cooldownEndsAt = $user->last_ad_at->copy()->addMinutes($cooldownMinutes);
+
+        return max(0, $cooldownEndsAt->getTimestamp() - now()->getTimestamp());
+    }
+
+    private function popBonusCooldownRemainingSeconds(Game $game, User $user, int $cooldownMinutes): int
+    {
+        if ($cooldownMinutes <= 0) {
+            return 0;
+        }
+
+        $lastProcessedAt = MonetagPostbackLog::query()
+            ->where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->where('callback_type', 'pop_bonus')
+            ->where('status', 'processed')
+            ->latest('id')
+            ->first(['created_at'])
+            ?->created_at;
+
+        if ($lastProcessedAt === null) {
+            return 0;
+        }
+
+        $cooldownEndsAt = $lastProcessedAt->copy()->addMinutes($cooldownMinutes);
 
         return max(0, $cooldownEndsAt->getTimestamp() - now()->getTimestamp());
     }

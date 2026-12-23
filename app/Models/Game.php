@@ -17,6 +17,9 @@ class Game extends Model
         'bot_token',
         'bot_username',
         'adsgram_secret',
+        'monetag_zone_id',
+        'monetag_secret',
+        'monetag_enabled',
         'adsgram_reward_block_id',
         'adsgram_speedup_block_id',
         'adsgram_harvest_block_id',
@@ -43,6 +46,7 @@ class Game extends Model
     protected $hidden = [
         'bot_token',
         'adsgram_secret',
+        'monetag_secret',
     ];
 
     protected function casts(): array
@@ -59,6 +63,7 @@ class Game extends Model
             'required_channels' => 'array',
             'is_active' => 'boolean',
             'require_ad_on_harvest' => 'boolean',
+            'monetag_enabled' => 'boolean',
         ];
     }
 
@@ -69,6 +74,8 @@ class Game extends Model
             'slug' => $this->slug,
             'name' => $this->name,
             'bot_username' => $this->bot_username,
+            'monetag_zone_id' => $this->monetag_zone_id,
+            'monetag_enabled' => (bool) $this->monetag_enabled,
             'adsgram_reward_block_id' => $this->adsgram_reward_block_id,
             'adsgram_speedup_block_id' => $this->adsgram_speedup_block_id,
             'adsgram_harvest_block_id' => $this->adsgram_harvest_block_id,

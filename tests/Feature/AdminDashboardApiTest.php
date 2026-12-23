@@ -178,6 +178,9 @@ it('allows only master admins to create games and never returns secrets', functi
         'community_chat_id' => '-100123',
         'payout_channel_id' => '-100456',
         'adsgram_secret' => 'private-ads-secret',
+        'monetag_zone_id' => 'new-game-zone',
+        'monetag_secret' => 'private-monetag-secret',
+        'monetag_enabled' => true,
         'adsgram_reward_block_id' => 'reward-block',
         'adsgram_speedup_block_id' => 'speedup-block',
         'adsgram_harvest_block_id' => 'harvest-block',
@@ -201,13 +204,20 @@ it('allows only master admins to create games and never returns secrets', functi
         ->assertCreated()
         ->assertJsonPath('game.slug', 'new-garden')
         ->assertJsonPath('game.is_active', false)
+        ->assertJsonPath('game.monetag_zone_id', 'new-game-zone')
+        ->assertJsonPath('game.monetag_enabled', true)
+        ->assertJsonPath('game.monetag_secret_configured', true)
         ->assertJsonMissing(['bot_token' => 'private-bot-token'])
-        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
+        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret'])
+        ->assertJsonMissing(['monetag_secret' => 'private-monetag-secret']);
 
     $this->assertDatabaseHas('games', [
         'slug' => 'new-garden',
         'bot_token' => 'private-bot-token',
         'adsgram_secret' => 'private-ads-secret',
+        'monetag_zone_id' => 'new-game-zone',
+        'monetag_secret' => 'private-monetag-secret',
+        'monetag_enabled' => true,
         'is_active' => false,
     ]);
 });

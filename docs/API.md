@@ -195,6 +195,7 @@ Dashboard web dùng tài khoản quản trị riêng và token Sanctum hết h�
 | `DELETE` | `/admin/auth/logout` | Thu hồi token hiện tại. |
 | `GET` | `/admin/dashboard` | Thống kê tổng quan và các lệnh rút tiền mới nhất. |
 | `GET` | `/admin/games` | Cấu hình các game được cấp quyền; chỉ trả cờ secret đã cấu hình, không trả secret. |
+| `POST` | `/admin/games` | Tạo game mới; chỉ admin master được phép. Secret chỉ nhận vào, không trả ra. |
 | `PATCH` | `/admin/games/{slug}` | Cập nhật cấu hình game; bỏ qua secret không gửi hoặc để trống. |
 | `GET` | `/admin/users` | Danh sách, tìm kiếm và phân trang người chơi. |
 | `GET` | `/admin/users/{id}` | Hồ sơ và lịch sử hoạt động cơ bản. |

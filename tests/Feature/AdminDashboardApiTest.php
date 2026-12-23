@@ -161,6 +161,76 @@ it('gives master admins access to all current games without game assignments', f
     expect($futureGame->exists)->toBeTrue();
 });
 
+it('allows only master admins to create games and never returns secrets', function () {
+    $master = AdminAccount::query()->create([
+        'name' => 'Master',
+        'email' => 'master@example.com',
+        'password' => 'a-strong-password',
+    ]);
+    $master->forceFill(['is_master' => true])->save();
+
+    $payload = [
+        'name' => 'New Garden',
+        'slug' => 'new-garden',
+        'is_active' => false,
+        'bot_token' => 'private-bot-token',
+        'bot_username' => 'new_garden_bot',
+        'community_chat_id' => '-100123',
+        'payout_channel_id' => '-100456',
+        'adsgram_secret' => 'private-ads-secret',
+        'adsgram_reward_block_id' => 'reward-block',
+        'adsgram_speedup_block_id' => 'speedup-block',
+        'adsgram_harvest_block_id' => 'harvest-block',
+        'require_ad_on_harvest' => false,
+        'main_currency_name' => 'Gold',
+        'sub_currency_name' => 'Seed',
+        'main_currency_icon' => 'G',
+        'sub_currency_icon' => 'S',
+        'building_name' => 'Garden',
+        'main_per_vnd' => 1000,
+        'main_per_sub' => 10,
+        'ad_reward_amount' => 50,
+        'ad_cooldown_minutes' => 5,
+        'ad_daily_limit' => 12,
+        'ad_reduce_minutes' => 10,
+        'min_withdraw_vnd' => 5000,
+    ];
+
+    $this->withToken(adminDashboardToken($master))
+        ->postJson('/api/admin/games', $payload, ['X-Game-Slug' => 'all'])
+        ->assertCreated()
+        ->assertJsonPath('game.slug', 'new-garden')
+        ->assertJsonPath('game.is_active', false)
+        ->assertJsonMissing(['bot_token' => 'private-bot-token'])
+        ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
+
+    $this->assertDatabaseHas('games', [
+        'slug' => 'new-garden',
+        'bot_token' => 'private-bot-token',
+        'adsgram_secret' => 'private-ads-secret',
+        'is_active' => false,
+    ]);
+});
+
+it('denies game creation to non-master admins', function () {
+    $game = Game::factory()->create(['slug' => 'existing']);
+    $admin = AdminAccount::query()->create([
+        'name' => 'Scoped admin',
+        'email' => 'scoped@example.com',
+        'password' => 'a-strong-password',
+    ]);
+    $admin->games()->attach($game);
+
+    $this->withToken(adminDashboardToken($admin))
+        ->postJson('/api/admin/games', [
+            'name' => 'Unauthorized Game',
+            'slug' => 'unauthorized-game',
+        ], ['X-Game-Slug' => 'all'])
+        ->assertForbidden();
+
+    $this->assertDatabaseMissing('games', ['slug' => 'unauthorized-game']);
+});
+
 it('reuses the existing withdrawal endpoints for scoped admin-account sessions', function () {
     $game = Game::factory()->create(['slug' => 'coffee']);
     $admin = AdminAccount::query()->create([

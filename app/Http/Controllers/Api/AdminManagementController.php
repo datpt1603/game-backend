@@ -75,6 +75,45 @@ class AdminManagementController extends Controller
         return response()->json(['data' => $games]);
     }
 
+    public function createGame(Request $request): JsonResponse
+    {
+        $admin = $request->user();
+        if (! $admin instanceof AdminAccount || ! $admin->is_master) {
+            throw new ApiException('Chỉ admin master mới được tạo game.', 403);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'slug' => ['required', 'string', 'max:100', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('games', 'slug')],
+            'is_active' => ['required', 'boolean'],
+            'bot_token' => ['nullable', 'string', 'max:512'],
+            'bot_username' => ['nullable', 'string', 'max:255'],
+            'community_chat_id' => ['nullable', 'string', 'max:255'],
+            'payout_channel_id' => ['nullable', 'string', 'max:255'],
+            'adsgram_secret' => ['nullable', 'string', 'max:512'],
+            'adsgram_reward_block_id' => ['nullable', 'string', 'max:255'],
+            'adsgram_speedup_block_id' => ['nullable', 'string', 'max:255'],
+            'adsgram_harvest_block_id' => ['nullable', 'string', 'max:255'],
+            'require_ad_on_harvest' => ['required', 'boolean'],
+            'main_currency_name' => ['required', 'string', 'max:100'],
+            'sub_currency_name' => ['required', 'string', 'max:100'],
+            'main_currency_icon' => ['nullable', 'string', 'max:16'],
+            'sub_currency_icon' => ['nullable', 'string', 'max:16'],
+            'building_name' => ['required', 'string', 'max:100'],
+            'main_per_vnd' => ['required', 'integer', 'min:1'],
+            'main_per_sub' => ['required', 'integer', 'min:1'],
+            'ad_reward_amount' => ['required', 'integer', 'min:0'],
+            'ad_cooldown_minutes' => ['required', 'integer', 'min:0'],
+            'ad_daily_limit' => ['required', 'integer', 'min:0'],
+            'ad_reduce_minutes' => ['required', 'integer', 'min:0'],
+            'min_withdraw_vnd' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $game = Game::query()->create($validated);
+
+        return response()->json(['game' => $this->gameData($game)], 201);
+    }
+
     public function updateGame(Request $request, string $slug): JsonResponse
     {
         $game = $request->attributes->get('admin_game');

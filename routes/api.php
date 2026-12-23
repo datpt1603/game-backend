@@ -1,8 +1,8 @@
 <?php
 
-use App\Http\Controllers\Api\AdminWithdrawalController;
 use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\AdminManagementController;
+use App\Http\Controllers\Api\AdminWithdrawalController;
 use App\Http\Controllers\Api\AdsgramCallbackController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChannelController;
@@ -25,6 +25,7 @@ Route::middleware('auth:sanctum')->prefix('admin')->name('admin.')->group(functi
 
     Route::middleware('admin.api')->group(function (): void {
         Route::get('/dashboard', [AdminManagementController::class, 'dashboard'])->name('dashboard');
+        Route::post('/games', [AdminManagementController::class, 'createGame'])->name('games.store');
         Route::patch('/games/{slug}', [AdminManagementController::class, 'updateGame'])
             ->where('slug', '[A-Za-z0-9_-]+')
             ->name('games.update');

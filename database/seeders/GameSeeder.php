@@ -53,7 +53,7 @@ class GameSeeder extends Seeder
             $game->fill($attributes);
 
             foreach ($gameConfig as $attribute => $value) {
-                if (in_array($attribute, $game->getFillable(), true) && filled($value)) {
+                if (in_array($attribute, $game->getFillable(), true) && (is_bool($value) || filled($value))) {
                     $game->{$attribute} = $value;
                 }
             }

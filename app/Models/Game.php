@@ -18,6 +18,8 @@ class Game extends Model
         'adsgram_secret',
         'adsgram_reward_block_id',
         'adsgram_speedup_block_id',
+        'adsgram_harvest_block_id',
+        'require_ad_on_harvest',
         'main_currency_name',
         'sub_currency_name',
         'building_name',
@@ -53,6 +55,7 @@ class Game extends Model
             'theme_config' => 'array',
             'required_channels' => 'array',
             'is_active' => 'boolean',
+            'require_ad_on_harvest' => 'boolean',
         ];
     }
 
@@ -65,6 +68,8 @@ class Game extends Model
             'bot_username' => $this->bot_username,
             'adsgram_reward_block_id' => $this->adsgram_reward_block_id,
             'adsgram_speedup_block_id' => $this->adsgram_speedup_block_id,
+            'adsgram_harvest_block_id' => $this->adsgram_harvest_block_id,
+            'require_ad_on_harvest' => $this->require_ad_on_harvest,
             'main_currency_name' => $this->main_currency_name,
             'sub_currency_name' => $this->sub_currency_name,
             'building_name' => $this->building_name,

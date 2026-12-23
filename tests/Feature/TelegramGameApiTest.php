@@ -1,11 +1,13 @@
 <?php
 
+use App\Exceptions\ApiException;
 use App\Models\ChannelTaskCompletion;
 use App\Models\FarmLevel;
 use App\Models\Game;
 use App\Models\Giftcode;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\FarmService;
 use App\Services\WithdrawalService;
 use Database\Seeders\GameSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,12 +63,16 @@ it('returns public game configuration without secrets', function () {
         'slug' => 'coffee',
         'bot_token' => 'private-bot-token',
         'adsgram_secret' => 'private-ads-secret',
+        'adsgram_harvest_block_id' => 'coffee-harvest-block',
+        'require_ad_on_harvest' => true,
     ]);
 
     $response = $this->getJson('/api/game-config', ['X-Game-Slug' => $game->slug]);
 
     $response->assertOk()
         ->assertJsonPath('game.slug', 'coffee')
+        ->assertJsonPath('game.adsgram_harvest_block_id', 'coffee-harvest-block')
+        ->assertJsonPath('game.require_ad_on_harvest', true)
         ->assertJsonMissing(['bot_token' => 'private-bot-token'])
         ->assertJsonMissing(['adsgram_secret' => 'private-ads-secret']);
 });
@@ -342,6 +348,25 @@ it('harvests one ready shift and records the balance in the same game', function
         ->assertNotFound();
 });
 
+it('rejects direct harvests when AdsGram is required', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'require_ad_on_harvest' => true,
+    ]);
+    createFarmLevel($game);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 4002,
+        'harvest_ready_at' => now()->subMinute(),
+        'main_balance' => 0,
+    ]);
+
+    expect(fn () => app(FarmService::class)->harvest($game, $player->id))
+        ->toThrow(ApiException::class, 'Thu hoạch cần hoàn tất quảng cáo.');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseCount('wallet_transactions', 0);
+});
+
 it('exchanges both currencies atomically at the configured ratio', function () {
     config(['services.telegram.mobile_only' => false]);
     $game = Game::factory()->create([
@@ -480,7 +505,7 @@ it('applies an AdsGram event only once', function () {
         ->toBe(1);
 });
 
-it('rejects an AdsGram callback without an event id', function () {
+it('safely generates an event id for an AdsGram callback without one', function () {
     $game = Game::factory()->create([
         'slug' => 'coffee',
         'adsgram_secret' => 'callback-secret',
@@ -492,14 +517,86 @@ it('rejects an AdsGram callback without an event id', function () {
     ]);
     $query = [
         'telegram_id' => 7002,
-        'type' => 'speedup',
+        'type' => 'main',
         'secret' => 'callback-secret',
     ];
 
     $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))
-        ->assertUnprocessable();
+        ->assertOk();
 
-    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 0]);
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 300000]);
+    $transaction = WalletTransaction::query()
+        ->where('game_id', $game->id)
+        ->where('user_id', $player->id)
+        ->where('type', 'ad_reward')
+        ->firstOrFail();
+    expect(str_starts_with((string) $transaction->ref_id, 'adsgram_7002_main_'))->toBeTrue();
+});
+
+it('applies an AdsGram harvest once without using the main ad cooldown', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'callback-secret',
+        'ad_cooldown_minutes' => 20,
+    ]);
+    createFarmLevel($game, 1, 100000);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 7003,
+        'main_balance' => 1000,
+        'harvest_ready_at' => now()->subMinute(),
+        'last_ad_at' => now()->subMinute(),
+        'ad_views_today' => 10,
+    ]);
+    $query = [
+        'telegram_id' => 7003,
+        'type' => 'harvest',
+        'event_id' => 'harvest-event-7003',
+        'secret' => 'callback-secret',
+    ];
+
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))->assertOk();
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query($query))->assertOk();
+
+    $this->assertDatabaseHas('users', [
+        'id' => $player->id,
+        'main_balance' => 101000,
+    ]);
+    $this->assertDatabaseHas('wallet_transactions', [
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'type' => 'ad_reward',
+        'ref_id' => 'harvest-event-7003',
+        'amount' => 100000,
+    ]);
+    expect(WalletTransaction::query()
+        ->where('game_id', $game->id)
+        ->where('type', 'ad_reward')
+        ->where('ref_id', 'harvest-event-7003')
+        ->count())->toBe(1);
+});
+
+it('rejects an AdsGram harvest callback when the farm is not ready', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'callback-secret',
+    ]);
+    createFarmLevel($game);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 7004,
+        'main_balance' => 1000,
+        'harvest_ready_at' => now()->addMinute(),
+    ]);
+
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query([
+        'telegram_id' => 7004,
+        'type' => 'harvest',
+        'event_id' => 'not-ready-harvest-event',
+        'secret' => 'callback-secret',
+    ]))
+        ->assertStatus(409)
+        ->assertJsonPath('message', 'Vườn chưa sẵn sàng để thu hoạch.');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 1000]);
     $this->assertDatabaseCount('wallet_transactions', 0);
 });
 
@@ -606,8 +703,7 @@ it('keeps a paid withdrawal approved when Telegram payout notification fails', f
     )->assertOk()->assertJsonPath('withdrawal.status', 'paid');
 
     $this->assertDatabaseHas('withdrawals', ['id' => $withdrawal->id, 'status' => 'paid']);
-    Http::assertSent(fn ($request): bool =>
-        str_contains($request->url(), '/sendMessage')
+    Http::assertSent(fn ($request): bool => str_contains($request->url(), '/sendMessage')
         && $request['chat_id'] === '@configured-payout'
         && str_contains($request['text'], 'ID 673***261')
         && str_contains($request['text'], 'Configured currency')
@@ -622,6 +718,8 @@ it('seeds game database fields from game-specific configuration', function () {
         'services.telegram.games.coffee.adsgram_secret' => 'configured-ads-secret',
         'services.telegram.games.coffee.adsgram_reward_block_id' => 'configured-reward-block',
         'services.telegram.games.coffee.adsgram_speedup_block_id' => 'configured-speedup-block',
+        'services.telegram.games.coffee.adsgram_harvest_block_id' => 'configured-harvest-block',
+        'services.telegram.games.coffee.require_ad_on_harvest' => false,
         'services.telegram.games.coffee.community_chat_id' => '@configured-community',
         'services.telegram.games.coffee.payout_channel_id' => '@configured-payout',
         'services.telegram.games.coffee.main_per_vnd' => 12000,
@@ -636,6 +734,8 @@ it('seeds game database fields from game-specific configuration', function () {
         'adsgram_secret' => 'configured-ads-secret',
         'adsgram_reward_block_id' => 'configured-reward-block',
         'adsgram_speedup_block_id' => 'configured-speedup-block',
+        'adsgram_harvest_block_id' => 'configured-harvest-block',
+        'require_ad_on_harvest' => false,
         'community_chat_id' => '@configured-community',
         'payout_channel_id' => '@configured-payout',
         'main_per_vnd' => 12000,
@@ -668,5 +768,18 @@ it('seeds ten four-hour levels for both sample games', function () {
         'bot_token' => 'configured-token',
         'adsgram_secret' => 'configured-secret',
         'is_active' => false,
+    ]);
+});
+
+it('requires harvest ads for coffee by default but not for chicken', function () {
+    $this->seed(GameSeeder::class);
+
+    $this->assertDatabaseHas('games', [
+        'slug' => 'coffee',
+        'require_ad_on_harvest' => true,
+    ]);
+    $this->assertDatabaseHas('games', [
+        'slug' => 'chicken',
+        'require_ad_on_harvest' => false,
     ]);
 });

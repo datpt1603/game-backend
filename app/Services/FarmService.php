@@ -10,6 +10,7 @@ use App\Models\WalletTransaction;
 use App\Repositories\PlayerRepository;
 use App\Repositories\WalletTransactionRepository;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class FarmService
@@ -21,31 +22,20 @@ class FarmService
 
     public function harvest(Game $game, int $userId): User
     {
+        if ($game->require_ad_on_harvest) {
+            throw new ApiException('Thu hoạch cần hoàn tất quảng cáo.', 409);
+        }
+
         return DB::transaction(function () use ($game, $userId): User {
             $user = $this->players->findOrFail($game, $userId, true);
             $this->ensureCanPlay($user);
 
-            if ($user->harvest_ready_at === null || $user->harvest_ready_at->isFuture()) {
-                throw new ApiException('Chưa đến giờ thu hoạch.', 409);
-            }
-
-            $level = $this->level($game, $user->farm_level);
-            $previousReadyAt = $user->harvest_ready_at;
-            $user->main_balance = $this->increaseBalance($user->main_balance, $level->yield_per_shift);
-            $user->harvest_ready_at = now()->addMinutes($level->shift_minutes);
-            $user->save();
-
-            $this->transactions->record(
+            return $this->applyHarvest(
                 $game,
                 $user,
-                'main',
-                $level->yield_per_shift,
-                $user->main_balance,
                 'harvest',
-                "user:{$user->id}:ready:{$previousReadyAt->timestamp}",
+                "user:{$user->id}:ready:{$user->harvest_ready_at?->timestamp}",
             );
-
-            return $user;
         });
     }
 
@@ -202,7 +192,7 @@ class FarmService
 
     public function handleAdReward(Game $game, int $telegramId, string $rewardType, string $eventId): User
     {
-        if (! in_array($rewardType, ['main', 'speedup'], true) || trim($eventId) === '') {
+        if (! in_array($rewardType, ['main', 'speedup', 'harvest'], true) || trim($eventId) === '') {
             throw new ApiException('Loại phần thưởng quảng cáo không hợp lệ.', 422);
         }
 
@@ -218,6 +208,10 @@ class FarmService
 
             if ($existingEvent) {
                 return $user;
+            }
+
+            if ($rewardType === 'harvest') {
+                return $this->applyHarvest($game, $user, 'ad_reward', $eventId, true);
             }
 
             if ($user->last_ad_at === null || ! $user->last_ad_at->isToday()) {
@@ -275,6 +269,47 @@ class FarmService
 
             return $user;
         });
+    }
+
+    private function applyHarvest(
+        Game $game,
+        User $user,
+        string $transactionType,
+        string $refId,
+        bool $fromAdCallback = false,
+    ): User {
+        if ($user->harvest_ready_at === null || $user->harvest_ready_at->isFuture()) {
+            if ($fromAdCallback) {
+                Log::warning('AdsGram harvest reward rejected because the farm is not ready.', [
+                    'game_id' => $game->id,
+                    'user_id' => $user->id,
+                    'event_id' => $refId,
+                ]);
+            }
+
+            throw new ApiException(
+                $fromAdCallback ? 'Vườn chưa sẵn sàng để thu hoạch.' : 'Chưa đến giờ thu hoạch.',
+                409,
+            );
+        }
+
+        $level = $this->level($game, $user->farm_level);
+        $previousReadyAt = $user->harvest_ready_at;
+        $user->main_balance = $this->increaseBalance($user->main_balance, $level->yield_per_shift);
+        $user->harvest_ready_at = now()->addMinutes($level->shift_minutes);
+        $user->save();
+
+        $this->transactions->record(
+            $game,
+            $user,
+            'main',
+            $level->yield_per_shift,
+            $user->main_balance,
+            $transactionType,
+            $fromAdCallback ? $refId : "user:{$user->id}:ready:{$previousReadyAt->timestamp}",
+        );
+
+        return $user;
     }
 
     private function ensureCanPlay(User $user): void

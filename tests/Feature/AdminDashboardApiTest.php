@@ -2,8 +2,10 @@
 
 use App\Models\AdminAccount;
 use App\Models\AdsgramCallbackLog;
+use App\Models\FarmLevel;
 use App\Models\Game;
 use App\Models\User;
+use App\Models\Withdrawal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -49,6 +51,11 @@ it('issues a Sanctum token for valid admin credentials and returns only authoriz
     $this->withToken($token)
         ->getJson('/api/admin/dashboard', ['X-Game-Slug' => 'chicken'])
         ->assertForbidden();
+
+    $this->withToken($token)
+        ->patchJson('/api/admin/games/coffee', ['main_currency_icon' => '☕'], ['X-Game-Slug' => 'coffee'])
+        ->assertOk()
+        ->assertJsonPath('game.main_currency_icon', '☕');
 
     expect($otherGame->exists)->toBeTrue();
 });
@@ -97,4 +104,86 @@ it('scopes dashboard, player search, and callback logs to the selected game', fu
         ->assertOk()
         ->assertJsonPath('callbacks.data.0.event_id', 'evt-1')
         ->assertJsonPath('tasks', null);
+});
+
+it('reuses the existing withdrawal endpoints for scoped admin-account sessions', function () {
+    $game = Game::factory()->create(['slug' => 'coffee']);
+    $admin = AdminAccount::query()->create([
+        'name' => 'Admin',
+        'email' => 'admin@example.com',
+        'password' => 'a-strong-password',
+    ]);
+    $admin->games()->attach($game);
+    $player = User::factory()->create([
+        'game_id' => $game->id,
+        'telegram_id' => 7003,
+    ]);
+    $withdrawal = Withdrawal::query()->create([
+        'game_id' => $game->id,
+        'user_id' => $player->id,
+        'main_amount' => 50000,
+        'vnd_amount' => 5000,
+        'bank_code' => 'TEST',
+        'account_number' => '1234567890',
+        'account_name' => 'Test Player',
+        'status' => 'pending',
+        'request_ip' => '127.0.0.1',
+    ]);
+
+    $token = adminDashboardToken($admin);
+    $this->withToken($token)
+        ->getJson('/api/admin/withdrawals?search=7003', ['X-Game-Slug' => 'all'])
+        ->assertOk()
+        ->assertJsonPath('data.0.withdrawal.id', $withdrawal->id)
+        ->assertJsonPath('data.0.withdrawal.user.telegram_id', 7003);
+
+    $this->withToken($token)
+        ->postJson("/api/admin/withdrawals/{$withdrawal->id}/process", [
+            'action' => 'rejected',
+            'note' => 'Thông tin cần cập nhật.',
+        ], ['X-Game-Slug' => 'coffee'])
+        ->assertOk()
+        ->assertJsonPath('withdrawal.status', 'rejected');
+
+    $this->assertDatabaseHas('users', ['id' => $player->id, 'main_balance' => 50000]);
+});
+
+it('records successful and rejected AdsGram callbacks without storing callback secrets', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'callback-secret',
+    ]);
+    $user = User::factory()->create([
+        'game_id' => $game->id,
+        'telegram_id' => 7004,
+        'farm_level' => 1,
+    ]);
+    FarmLevel::query()->create([
+        'game_id' => $game->id,
+        'level' => 1,
+        'yield_per_shift' => 100,
+        'shift_minutes' => 60,
+        'upgrade_sub_cost' => 10,
+    ]);
+
+    $this->getJson('/api/ads/coffee/reward-callback?telegram_id=7004&type=main&event_id=event-ok&secret=callback-secret')
+        ->assertOk();
+    $this->assertDatabaseHas('adsgram_callback_logs', [
+        'game_id' => $game->id,
+        'user_id' => $user->id,
+        'callback_type' => 'main',
+        'event_id' => 'event-ok',
+        'status' => 'processed',
+    ]);
+
+    $game->update(['ad_daily_limit' => 0]);
+    $this->getJson('/api/ads/coffee/reward-callback?telegram_id=7004&type=main&event_id=event-rejected&secret=callback-secret')
+        ->assertStatus(429);
+    $this->assertDatabaseHas('adsgram_callback_logs', [
+        'game_id' => $game->id,
+        'user_id' => $user->id,
+        'event_id' => 'event-rejected',
+        'status' => 'rejected',
+    ]);
+    $this->assertDatabaseMissing('adsgram_callback_logs', ['error_message' => 'callback-secret']);
 });

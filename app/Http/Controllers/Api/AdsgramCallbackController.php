@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\AdsgramCallbackLog;
+use App\Models\User;
 use App\Repositories\GameRepository;
 use App\Services\FarmService;
 use Illuminate\Http\JsonResponse;
@@ -49,10 +50,17 @@ class AdsgramCallbackController extends Controller
         ]);
 
         try {
-            $farm->handleAdReward($game, $telegramId, $validated['type'], $eventId);
-            $callbackLog->update(['status' => 'processed']);
+            $user = $farm->handleAdReward($game, $telegramId, $validated['type'], $eventId);
+            $callbackLog->update([
+                'user_id' => $user->id,
+                'status' => 'processed',
+            ]);
         } catch (ApiException $exception) {
             $callbackLog->update([
+                'user_id' => User::query()
+                    ->where('game_id', $game->id)
+                    ->where('telegram_id', $telegramId)
+                    ->value('id'),
                 'status' => 'rejected',
                 'error_message' => $exception->getMessage(),
             ]);

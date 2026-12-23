@@ -4,8 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Game extends Model
 {
@@ -23,6 +23,8 @@ class Game extends Model
         'require_ad_on_harvest',
         'main_currency_name',
         'sub_currency_name',
+        'main_currency_icon',
+        'sub_currency_icon',
         'building_name',
         'main_per_vnd',
         'main_per_sub',
@@ -73,6 +75,8 @@ class Game extends Model
             'require_ad_on_harvest' => $this->require_ad_on_harvest,
             'main_currency_name' => $this->main_currency_name,
             'sub_currency_name' => $this->sub_currency_name,
+            'main_currency_icon' => $this->main_currency_icon,
+            'sub_currency_icon' => $this->sub_currency_icon,
             'building_name' => $this->building_name,
             'main_per_vnd' => $this->main_per_vnd,
             'main_per_sub' => $this->main_per_sub,

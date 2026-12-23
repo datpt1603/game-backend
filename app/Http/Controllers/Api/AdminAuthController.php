@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\AdminAccount;
+use App\Models\Game;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -46,6 +47,9 @@ class AdminAuthController extends Controller
         $admin = $request->user();
         if (! $admin instanceof AdminAccount) {
             throw new ApiException('Phiên đăng nhập không hợp lệ.', 401);
+        }
+        if (! $admin->games()->exists()) {
+            throw new ApiException('Tài khoản không còn quyền quản trị game.', 403);
         }
 
         return response()->json(['admin' => $this->adminData($admin)]);

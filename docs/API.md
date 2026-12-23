@@ -55,6 +55,8 @@ Response:
     "adsgram_speedup_block_id": "speedup-block",
     "main_currency_name": "Hạt cà phê",
     "sub_currency_name": "Phân bón",
+    "main_currency_icon": null,
+    "sub_currency_icon": null,
     "building_name": "Vườn cà phê",
     "main_per_vnd": 11000,
     "main_per_sub": 125,
@@ -184,12 +186,26 @@ Frontend gửi token Turnstile vào `turnstile_token`; backend xác minh token v
 
 ## Quản trị rút tiền
 
-Các endpoint yêu cầu xác thực Telegram và user có `is_admin=true` trong game. Với bộ lọc `game_slug`, Telegram user cũng phải là admin của game đích.
+Dashboard web dùng tài khoản quản trị riêng, token Sanctum hết hạn sau 12 giờ và quyền được giới hạn theo game qua bảng `admin_game`. Tạo tài khoản đầu tiên bằng `php artisan admin:create <email> <game-slug...>`; lệnh sẽ hỏi mật khẩu và không yêu cầu tài khoản Telegram.
+
+| Method | Path | Mô tả |
+|---|---|---|
+| `POST` | `/admin/auth/login` | Đăng nhập bằng `email` và `password`, trả token Sanctum. |
+| `GET` | `/admin/auth/me` | Thông tin tài khoản và danh sách game được cấp quyền. |
+| `DELETE` | `/admin/auth/logout` | Thu hồi token hiện tại. |
+| `GET` | `/admin/dashboard` | Thống kê tổng quan và các lệnh rút tiền mới nhất. |
+| `GET` | `/admin/games` | Cấu hình các game được cấp quyền; chỉ trả cờ secret đã cấu hình, không trả secret. |
+| `PATCH` | `/admin/games/{slug}` | Cập nhật cấu hình game; bỏ qua secret không gửi hoặc để trống. |
+| `GET` | `/admin/users` | Danh sách, tìm kiếm và phân trang người chơi. |
+| `GET` | `/admin/users/{id}` | Hồ sơ và lịch sử hoạt động cơ bản. |
+| `GET` | `/admin/logs` | Lịch sử nhiệm vụ và callback AdsGram. |
 
 | Method | Path | Mô tả |
 |---|---|---|
 | `GET` | `/admin/withdrawals` | Danh sách, lọc tùy chọn theo `status` và `game_slug`; mỗi mục có `risk_flags`. |
 | `POST` | `/admin/withdrawals/{id}/process` | Đánh dấu lệnh `paid` hoặc `rejected`. |
+
+Dashboard gửi token bằng `Authorization: Bearer <token>` và game đang chọn bằng header `X-Game-Slug`; dùng `all` để tổng hợp các game được cấp quyền. Các endpoint rút tiền hiện có vẫn hỗ trợ xác thực Telegram và `users.is_admin=true` để tương thích Mini App.
 
 Ví dụ lọc:
 
@@ -225,11 +241,12 @@ Tham số:
 | Tên | Bắt buộc | Mô tả |
 |---|---|---|
 | `telegram_id` | Có | Telegram ID người nhận. |
-| `type` | Có | `main` để nhận tiền chính, `speedup` để giảm thời gian ca. |
+| `type` | Có | `main`, `speedup` để giảm thời gian ca, hoặc `harvest` để thu hoạch. |
 | `event_id` | Có | ID duy nhất, ổn định khi AdsGram gửi lại callback. |
 | `secret` | Có | Phải khớp với `adsgram_secret` của game. |
 
 Callback lặp lại cùng `event_id` không cộng thưởng lần nữa. Dùng HTTPS, giữ `secret` bí mật và tránh ghi giá trị query này vào access log.
+Sau khi xác thực secret, Backend ghi loại callback, event ID, kết quả và lỗi nghiệp vụ vào `adsgram_callback_logs`; secret không được lưu trong bảng log.
 
 Response thành công:
 

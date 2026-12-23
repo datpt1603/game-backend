@@ -33,7 +33,7 @@ function signedTelegramInitData(array $telegramUser, string $botToken, array $ex
         array_keys($data),
         array_values($data),
     ));
-    $secretKey = hash_hmac('sha256', 'WebAppData', $botToken, true);
+    $secretKey = hash_hmac('sha256', $botToken, 'WebAppData', true);
     $data['hash'] = hash_hmac('sha256', $dataCheckString, $secretKey);
 
     return http_build_query($data);

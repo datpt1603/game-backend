@@ -37,7 +37,9 @@ class AdminManagementController extends Controller
                 ->whereIn('game_id', $scopeIds)
                 ->where('status', 'processed')
                 ->whereDate('created_at', today())
-                ->count(),
+                ->whereNotNull('event_id')
+                ->distinct()
+                ->count('event_id'),
             'active_games' => Game::query()
                 ->whereIn('id', $scopeIds)
                 ->where('is_active', true)
@@ -93,6 +95,8 @@ class AdminManagementController extends Controller
             'require_ad_on_harvest' => ['sometimes', 'boolean'],
             'main_currency_name' => ['sometimes', 'required', 'string', 'max:100'],
             'sub_currency_name' => ['sometimes', 'required', 'string', 'max:100'],
+            'main_currency_icon' => ['sometimes', 'nullable', 'string', 'max:16'],
+            'sub_currency_icon' => ['sometimes', 'nullable', 'string', 'max:16'],
             'building_name' => ['sometimes', 'required', 'string', 'max:100'],
             'main_per_vnd' => ['sometimes', 'required', 'integer', 'min:1'],
             'main_per_sub' => ['sometimes', 'required', 'integer', 'min:1'],
@@ -253,6 +257,8 @@ class AdminManagementController extends Controller
             'require_ad_on_harvest' => $game->require_ad_on_harvest,
             'main_currency_name' => $game->main_currency_name,
             'sub_currency_name' => $game->sub_currency_name,
+            'main_currency_icon' => $game->main_currency_icon,
+            'sub_currency_icon' => $game->sub_currency_icon,
             'building_name' => $game->building_name,
             'main_per_vnd' => $game->main_per_vnd,
             'main_per_sub' => $game->main_per_sub,

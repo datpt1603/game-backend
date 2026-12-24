@@ -40,6 +40,7 @@ class Game extends Model
         'required_channels',
         'community_chat_id',
         'payout_channel_id',
+        'leaderboard_excluded_telegram_id',
         'is_active',
     ];
 
@@ -64,6 +65,7 @@ class Game extends Model
             'is_active' => 'boolean',
             'require_ad_on_harvest' => 'boolean',
             'monetag_enabled' => 'boolean',
+            'leaderboard_excluded_telegram_id' => 'integer',
         ];
     }
 

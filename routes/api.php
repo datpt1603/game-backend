@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\AdminManagementController;
+use App\Http\Controllers\Api\AdminSystemLogController;
 use App\Http\Controllers\Api\AdminWithdrawalController;
 use App\Http\Controllers\Api\AdsgramCallbackController;
 use App\Http\Controllers\Api\AuthController;
@@ -35,6 +36,7 @@ Route::middleware('auth:sanctum')->prefix('admin')->name('admin.')->group(functi
             ->whereNumber('id')
             ->name('users.show');
         Route::get('/logs', [AdminManagementController::class, 'logs'])->name('logs.index');
+        Route::get('/system-logs', AdminSystemLogController::class)->name('system-logs.index');
     });
 });
 
@@ -84,6 +86,10 @@ Route::middleware('tg.game:auth')->group(function (): void {
     Route::get('/referrals', [ReferralController::class, 'index'])
         ->middleware('throttle:20,1')
         ->name('referrals.index');
+
+    Route::get('/referrals/leaderboard', [ReferralController::class, 'leaderboard'])
+        ->middleware('throttle:20,1')
+        ->name('referrals.leaderboard');
 
     Route::get('/withdrawals', [WithdrawalController::class, 'index'])
         ->middleware('throttle:20,1')

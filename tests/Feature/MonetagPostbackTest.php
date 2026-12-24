@@ -170,3 +170,60 @@ it('enforces cooldown between rewarded popup displays without blocking main ads'
     ]))->assertOk()->assertJsonPath('status', 'processed');
     expect($player->refresh()->main_balance)->toBe(360000);
 });
+
+it('enforces cooldown between speedup ad rewards across AdsGram and Monetag', function () {
+    $game = Game::factory()->create([
+        'slug' => 'coffee',
+        'adsgram_secret' => 'adsgram-secret',
+        'monetag_zone_id' => 'zone-123',
+        'monetag_secret' => 'monetag-secret',
+        'monetag_enabled' => true,
+        'ad_reward_amount' => 300000,
+        'ad_cooldown_minutes' => 20,
+        'ad_daily_limit' => 10,
+        'ad_reduce_minutes' => 30,
+    ]);
+    $initialReadyAt = now()->addMinutes(120);
+    $player = User::factory()->for($game)->create([
+        'telegram_id' => 93001,
+        'harvest_ready_at' => $initialReadyAt,
+    ]);
+
+    // First speedup via Monetag succeeds and reduces harvest_ready_at by 30 minutes.
+    $this->getJson(monetagPostbackUrl([
+        'ymid' => 'speedup-1',
+        'request_var' => 'speedup',
+    ]))->assertOk()->assertJsonPath('status', 'processed');
+    $afterFirst = $player->refresh()->harvest_ready_at->timestamp;
+    expect($afterFirst)->toBe($initialReadyAt->copy()->subMinutes(30)->timestamp);
+
+    // Second speedup via Monetag within cooldown is rejected (HTTP 200, no extra reduction).
+    $this->getJson(monetagPostbackUrl([
+        'ymid' => 'speedup-2',
+        'request_var' => 'speedup',
+    ]))->assertOk()->assertJsonPath('status', 'processed');
+    expect($player->refresh()->harvest_ready_at->timestamp)->toBe($afterFirst);
+    $this->assertDatabaseHas('monetag_postback_logs', [
+        'ymid' => 'speedup-2',
+        'callback_type' => 'speedup',
+        'status' => 'rejected',
+    ]);
+
+    // Speedup via AdsGram within the same cooldown is also rejected.
+    $this->getJson('/api/ads/coffee/reward-callback?'.http_build_query([
+        'telegram_id' => 93001,
+        'type' => 'speedup',
+        'event_id' => 'adsgram-speedup-1',
+        'secret' => 'adsgram-secret',
+    ]))->assertStatus(429);
+    expect($player->refresh()->harvest_ready_at->timestamp)->toBe($afterFirst);
+
+    // After cooldown expires, speedup works again.
+    $this->travel(21)->minutes();
+    $this->getJson(monetagPostbackUrl([
+        'ymid' => 'speedup-3',
+        'request_var' => 'speedup',
+    ]))->assertOk()->assertJsonPath('status', 'processed');
+    expect($player->refresh()->harvest_ready_at->timestamp)
+        ->toBe($initialReadyAt->copy()->subMinutes(60)->timestamp);
+});

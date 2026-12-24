@@ -264,7 +264,7 @@ Response thành công:
 
 Tìm game đang bật Monetag theo `zone_id`; callback không dùng header Telegram. Các query parameters gồm `secret`, `ymid`, `telegram_id`, `event_type`, `reward_event_type`, `zone_id`, `sub_zone_id`, `request_var` và `estimated_price`. Secret phải khớp với `games.monetag_secret`.
 
-Chỉ `reward_event_type=valued` được xử lý. `ymid` có unique index trong `monetag_postback_logs`, nên các lần retry hoặc event `impression`/`click` trùng một lượt không cộng thưởng lặp lại. `request_var` nhận `main`, `speedup`, `harvest`; Rewarded Popup được nhận diện bằng `pop_bonus` hoặc hậu tố `_pop_bonus`. Reward Popup trả 10% `ad_reward_amount` (tối thiểu 1 đơn vị) và áp dụng cooldown theo `games.ad_cooldown_minutes` (trạng thái còn lại được trả trong `POST /auth/me` qua `user.pop_bonus_cooldown_remaining_seconds`).
+Chỉ `reward_event_type=valued` được xử lý. `ymid` có unique index trong `monetag_postback_logs`, nên các lần retry hoặc event `impression`/`click` trùng một lượt không cộng thưởng lặp lại. `request_var` nhận `main`, `speedup`, `harvest`; Rewarded Popup được nhận diện bằng `pop_bonus` hoặc hậu tố `_pop_bonus`. Reward Popup trả 10% `ad_reward_amount` (tối thiểu 1 đơn vị) và áp dụng cooldown theo `games.ad_cooldown_minutes` (trạng thái còn lại được trả trong `POST /auth/me` qua `user.pop_bonus_cooldown_remaining_seconds`). Lượt `speedup` (cả AdsGram và Monetag) cũng dùng cooldown theo `games.ad_cooldown_minutes` và trả thời gian chờ còn lại qua `user.speedup_cooldown_remaining_seconds`.
 
 Ví dụ kiểm thử:
 

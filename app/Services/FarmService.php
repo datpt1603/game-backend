@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\FarmLevel;
+use App\Models\AdsgramCallbackLog;
 use App\Models\Game;
 use App\Models\MonetagPostbackLog;
 use App\Models\User;
@@ -305,6 +306,10 @@ class FarmService
                 throw new ApiException('Không có ca làm cần tăng tốc.', 409);
             }
 
+            if ($this->isSpeedupInCooldown($game, $user, $eventId)) {
+                throw new ApiException('Vui lòng chờ trước khi tăng tốc tiếp theo.', 429);
+            }
+
             $user->harvest_ready_at = $user->harvest_ready_at->subMinutes($game->ad_reduce_minutes);
             if ($user->harvest_ready_at->isFuture()) {
                 $user->harvest_notified_at = null;
@@ -325,6 +330,37 @@ class FarmService
 
             return $user;
         });
+    }
+
+    private function isSpeedupInCooldown(Game $game, User $user, string $eventId): bool
+    {
+        if ($game->ad_cooldown_minutes <= 0) {
+            return false;
+        }
+
+        $cutoff = now()->subMinutes($game->ad_cooldown_minutes);
+
+        $recentAdsgram = AdsgramCallbackLog::query()
+            ->where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->where('callback_type', 'speedup')
+            ->where('status', 'processed')
+            ->where('event_id', '!=', $eventId)
+            ->where('created_at', '>', $cutoff)
+            ->exists();
+
+        if ($recentAdsgram) {
+            return true;
+        }
+
+        return MonetagPostbackLog::query()
+            ->where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->where('callback_type', 'speedup')
+            ->where('status', 'processed')
+            ->where('ymid', '!=', $eventId)
+            ->where('created_at', '>', $cutoff)
+            ->exists();
     }
 
     private function applyHarvest(

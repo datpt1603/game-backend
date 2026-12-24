@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
+use App\Models\AdsgramCallbackLog;
 use App\Models\FarmLevel;
 use App\Models\Game;
 use App\Models\MonetagPostbackLog;
@@ -48,6 +49,11 @@ class AuthController extends Controller
             $user,
             $game->ad_cooldown_minutes,
         );
+        $playerData['speedup_cooldown_remaining_seconds'] = $this->speedupCooldownRemainingSeconds(
+            $game,
+            $user,
+            $game->ad_cooldown_minutes,
+        );
 
         return response()->json([
             'game' => $game->publicConfig(),
@@ -86,6 +92,43 @@ class AuthController extends Controller
             ->latest('id')
             ->first(['created_at'])
             ?->created_at;
+
+        if ($lastProcessedAt === null) {
+            return 0;
+        }
+
+        $cooldownEndsAt = $lastProcessedAt->copy()->addMinutes($cooldownMinutes);
+
+        return max(0, $cooldownEndsAt->getTimestamp() - now()->getTimestamp());
+    }
+
+    private function speedupCooldownRemainingSeconds(Game $game, User $user, int $cooldownMinutes): int
+    {
+        if ($cooldownMinutes <= 0) {
+            return 0;
+        }
+
+        $lastAdsgramAt = AdsgramCallbackLog::query()
+            ->where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->where('callback_type', 'speedup')
+            ->where('status', 'processed')
+            ->latest('id')
+            ->first(['created_at'])
+            ?->created_at;
+
+        $lastMonetagAt = MonetagPostbackLog::query()
+            ->where('game_id', $game->id)
+            ->where('user_id', $user->id)
+            ->where('callback_type', 'speedup')
+            ->where('status', 'processed')
+            ->latest('id')
+            ->first(['created_at'])
+            ?->created_at;
+
+        $lastProcessedAt = collect([$lastAdsgramAt, $lastMonetagAt])
+            ->filter()
+            ->max();
 
         if ($lastProcessedAt === null) {
             return 0;
